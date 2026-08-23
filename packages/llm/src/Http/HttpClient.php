@@ -29,6 +29,8 @@ use function trim;
 /**
  * Curl-backed HTTP client for LLM requests (JSON and SSE).
  *
+ * <code>CURLOPT_ENCODING</code> is <code>''</code>: cURL advertises every encoding it supports and inflates the body.
+ *
  * @see \Switon\Llm\Http\HttpClientInterface
  */
 class HttpClient implements HttpClientInterface
@@ -62,6 +64,8 @@ class HttpClient implements HttpClientInterface
             $this->curl->setopt($handle, CURLOPT_POST, true);
             $this->curl->setopt($handle, CURLOPT_POSTFIELDS, $requesting->body);
             $this->curl->setopt($handle, CURLOPT_HTTPHEADER, $wireHeaders);
+            // '' = every encoding this cURL build supports; cURL inflates the body.
+            $this->curl->setopt($handle, CURLOPT_ENCODING, '');
             $this->curl->setopt($handle, CURLOPT_TIMEOUT, $requesting->timeout);
             $this->curl->setopt($handle, CURLOPT_RETURNTRANSFER, true);
             $this->curl->setopt(
@@ -185,6 +189,8 @@ class HttpClient implements HttpClientInterface
             $this->curl->setopt($handle, CURLOPT_POST, true);
             $this->curl->setopt($handle, CURLOPT_POSTFIELDS, $requesting->body);
             $this->curl->setopt($handle, CURLOPT_HTTPHEADER, $wireHeaders);
+            // '' = every encoding this cURL build supports; cURL inflates the body.
+            $this->curl->setopt($handle, CURLOPT_ENCODING, '');
             // Streaming: no wall-clock CURLOPT_TIMEOUT — abort only on idle stall (no bytes).
             $this->curl->setopt($handle, CURLOPT_TIMEOUT, 0);
             $idleSeconds = max(1, $requesting->timeout);
