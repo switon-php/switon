@@ -191,9 +191,10 @@ class HttpClient implements HttpClientInterface
             $this->curl->setopt($handle, CURLOPT_CONNECTTIMEOUT, $idleSeconds);
             $lastByteAt = $this->clock->microtime();
             $this->curl->setopt($handle, CURLOPT_NOPROGRESS, false);
+            // CURLOPT_PROGRESSFUNCTION: Swoole's curl hook rejects CURLOPT_XFERINFOFUNCTION (20219).
             $this->curl->setopt(
                 $handle,
-                CURLOPT_XFERINFOFUNCTION,
+                CURLOPT_PROGRESSFUNCTION,
                 function ($ch, $downloadTotal, $downloaded, $uploadTotal, $uploaded) use (&$lastByteAt, $idleSeconds): int {
                     if ($this->clock->microtime() - $lastByteAt > $idleSeconds) {
                         return 1;

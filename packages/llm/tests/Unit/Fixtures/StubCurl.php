@@ -61,7 +61,7 @@ class StubCurl implements CurlInterface
             $this->headerCallback = $value;
         }
 
-        if ($option === CURLOPT_XFERINFOFUNCTION) {
+        if ($option === CURLOPT_PROGRESSFUNCTION) {
             $this->progressCallback = $value;
         }
 

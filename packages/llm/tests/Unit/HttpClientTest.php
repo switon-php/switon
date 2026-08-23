@@ -183,7 +183,7 @@ class HttpClientTest extends TestCase
         $this->assertSame(['data: hello', 'data: [DONE]'], $lines);
         $this->assertSame(0, $curl->options[CURLOPT_TIMEOUT] ?? null);
         $this->assertSame(60, $curl->options[CURLOPT_CONNECTTIMEOUT] ?? null);
-        $this->assertArrayHasKey(CURLOPT_XFERINFOFUNCTION, $curl->options);
+        $this->assertArrayHasKey(CURLOPT_PROGRESSFUNCTION, $curl->options);
 
         $streaming = $dispatcher->getEventsByClass(HttpStreaming::class);
         $this->assertCount(2, $streaming);
