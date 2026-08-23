@@ -111,11 +111,10 @@ class ResponseTest extends TestCase
     }
 
     /**
-     * Test response construction with gzip encoding.
+     * Content-Encoding is left to cURL. The body is stored as received.
      */
-    public function testConstructWithGzipEncoding(): void
+    public function testConstructLeavesEncodedBodyUntouched(): void
     {
-        // Arrange
         $request = new Request('GET', 'https://example.com', null, [], []);
         $request->remote_ip = '127.0.0.1';
         $request->process_time = 0.123;
@@ -126,34 +125,9 @@ class ResponseTest extends TestCase
         ];
         $body = gzencode('{"key":"value"}');
 
-        // Act
         $response = new Response($request, $headers, $body);
 
-        // Assert
-        $this->assertSame('{"key":"value"}', $response->body);
-    }
-
-    /**
-     * Test response construction with deflate encoding.
-     */
-    public function testConstructWithDeflateEncoding(): void
-    {
-        // Arrange
-        $request = new Request('GET', 'https://example.com', null, [], []);
-        $request->remote_ip = '127.0.0.1';
-        $request->process_time = 0.123;
-        $headers = [
-            'HTTP/1.1 200 OK',
-            'Content-Type: application/json',
-            'Content-Encoding: deflate',
-        ];
-        $body = gzdeflate('{"key":"value"}');
-
-        // Act
-        $response = new Response($request, $headers, $body);
-
-        // Assert
-        $this->assertSame('{"key":"value"}', $response->body);
+        $this->assertSame($body, $response->body);
     }
 
     /**
@@ -681,91 +655,4 @@ class ResponseTest extends TestCase
         $this->assertArrayNotHasKey('dead', $cookies);
     }
 
-    /**
-     * Test response construction with valid gzip encoding decodes successfully.
-     */
-    public function testConstructWithValidGzipEncoding(): void
-    {
-        // Arrange
-        $request = new Request('GET', 'https://example.com', null, [], []);
-        $request->remote_ip = '127.0.0.1';
-        $request->process_time = 0.123;
-        $headers = [
-            'HTTP/1.1 200 OK',
-            'Content-Type: text/plain',
-            'Content-Encoding: gzip',
-        ];
-        $body = gzencode('hello');
-
-        // Act
-        $response = new Response($request, $headers, $body);
-
-        // Assert
-        $this->assertSame('hello', $response->body);
-    }
-
-    /**
-     * Test response construction with valid deflate encoding decodes successfully.
-     */
-    public function testConstructWithValidDeflateEncoding(): void
-    {
-        // Arrange
-        $request = new Request('GET', 'https://example.com', null, [], []);
-        $request->remote_ip = '127.0.0.1';
-        $request->process_time = 0.123;
-        $headers = [
-            'HTTP/1.1 200 OK',
-            'Content-Type: text/plain',
-            'Content-Encoding: deflate',
-        ];
-        $body = gzdeflate('hello');
-
-        // Act
-        $response = new Response($request, $headers, $body);
-
-        // Assert
-        $this->assertSame('hello', $response->body);
-    }
-
-    /**
-     * Test response construction with invalid gzip encoding throws exception.
-     */
-    public function testConstructWithInvalidGzipEncoding(): void
-    {
-        // Arrange
-        $request = new Request('GET', 'https://example.com', null, [], []);
-        $request->remote_ip = '127.0.0.1';
-        $request->process_time = 0.123;
-        $headers = [
-            'HTTP/1.1 200 OK',
-            'Content-Type: application/json',
-            'Content-Encoding: gzip',
-        ];
-        $body = 'invalid gzip data';
-
-        // Act & Assert
-        $this->expectException(\Switon\HttpClient\Exception\DecompressionException::class);
-        new Response($request, $headers, $body);
-    }
-
-    /**
-     * Test response construction with invalid deflate encoding throws exception.
-     */
-    public function testConstructWithInvalidDeflateEncoding(): void
-    {
-        // Arrange
-        $request = new Request('GET', 'https://example.com', null, [], []);
-        $request->remote_ip = '127.0.0.1';
-        $request->process_time = 0.123;
-        $headers = [
-            'HTTP/1.1 200 OK',
-            'Content-Type: application/json',
-            'Content-Encoding: deflate',
-        ];
-        $body = 'invalid deflate data';
-
-        // Act & Assert
-        $this->expectException(\Switon\HttpClient\Exception\DecompressionException::class);
-        new Response($request, $headers, $body);
-    }
 }

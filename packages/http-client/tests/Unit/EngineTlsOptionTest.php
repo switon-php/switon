@@ -157,7 +157,8 @@ class EngineTlsOptionTest extends TestCase
         $engine->request($request, null);
 
         $headers = $curl->options[CURLOPT_HTTPHEADER] ?? [];
-        $this->assertContains('Accept-Encoding: gzip, deflate', $headers);
+        $this->assertNotContains('Accept-Encoding: gzip, deflate', $headers);
+        $this->assertSame('', $curl->options[CURLOPT_ENCODING] ?? null);
     }
 
     public function testRequestKeepsProvidedAcceptEncodingHeader(): void
@@ -174,8 +175,9 @@ class EngineTlsOptionTest extends TestCase
         $engine->request($request, null);
 
         $headers = $curl->options[CURLOPT_HTTPHEADER] ?? [];
-        $this->assertContains('Accept-Encoding: br', $headers);
+        $this->assertNotContains('Accept-Encoding: br', $headers);
         $this->assertNotContains('Accept-Encoding: gzip, deflate', $headers);
+        $this->assertSame('br', $curl->options[CURLOPT_ENCODING] ?? null);
     }
 
     public function testRequestKeepsProvidedAcceptEncodingHeaderWithLowercaseName(): void
@@ -192,8 +194,9 @@ class EngineTlsOptionTest extends TestCase
         $engine->request($request, null);
 
         $headers = $curl->options[CURLOPT_HTTPHEADER] ?? [];
-        $this->assertContains('accept-encoding: br', $headers);
+        $this->assertNotContains('accept-encoding: br', $headers);
         $this->assertNotContains('Accept-Encoding: gzip, deflate', $headers);
+        $this->assertSame('br', $curl->options[CURLOPT_ENCODING] ?? null);
     }
 
     public function testRequestSetsTimeoutAndConnectTimeoutOptions(): void

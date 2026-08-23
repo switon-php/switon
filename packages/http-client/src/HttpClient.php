@@ -221,7 +221,7 @@ class HttpClient implements HttpClientInterface
     ): Response {
         $headers[self::HEADER_ACCEPT] ??= 'application/json';
         $headers[self::HEADER_X_REQUESTED_WITH] ??= 'XMLHttpRequest';
-        $headers[self::HEADER_ACCEPT_ENCODING] ??= 'gzip, deflate';
+        $headers[self::HEADER_ACCEPT_ENCODING] ??= '';
 
         if ($body !== null) {
             if (is_string($body)) {

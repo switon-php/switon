@@ -9,7 +9,6 @@ use Stringable;
 use Switon\Core\Exception\RuntimeException;
 use Switon\Core\Json;
 use Switon\HttpClient\Exception\CharsetConversionException;
-use Switon\HttpClient\Exception\DecompressionException;
 use Switon\HttpClient\Exception\InvalidJsonException;
 use Switon\HttpClient\Response\Cookie;
 
@@ -29,7 +28,6 @@ use function trim;
  * Represents one HTTP response with parsed headers, status metadata, and body helpers.
  *
  * Use when callers need:
- * - decompressed response body access (gzip/deflate)
  * - JSON parsing and validation via <code>getJsonBody()</code>
  * - structured headers/cookies extracted from raw response headers
  *
@@ -49,7 +47,6 @@ use function trim;
  * @see \Switon\HttpClient\HttpClient
  * @see \Switon\HttpClient\Response\Cookie
  * @see \Switon\HttpClient\Exception\ResponseException Related failure base
- * @see \Switon\HttpClient\Exception\DecompressionException Related failure path
  * @see \Switon\HttpClient\Exception\CharsetConversionException Related failure path
  * @see \Switon\HttpClient\Exception\InvalidJsonException Related failure path
  */
@@ -97,49 +94,8 @@ class Response implements JsonSerializable, Stringable
         }
         $this->http_code = $http_code ?? 200;
 
-        // Set body first, then decode if needed
-        // This ensures Response object is fully constructed before throwing exceptions
+        // cURL inflates the body when CURLOPT_ENCODING is set. Content-Encoding stays on the header block.
         $this->body = $body;
-
-        if ($body !== '') {
-            $content_encoding = null;
-            foreach ($headers as $header) {
-                if (stripos($header, 'Content-Encoding:') === 0) {
-                    $content_encoding = trim(substr($header, 17));
-                    break;
-                }
-            }
-
-            if ($content_encoding === 'gzip') {
-                $decoded = $this->decodeCompressedBody(
-                    $body,
-                    static fn (string $value): string|false => gzdecode($value)
-                );
-                if ($decoded === false) {
-                    DecompressionException::raise('Failed to unzip response from "{url}".', [
-                        'url' => $request->getUrl(),
-                        'request' => $request,
-                        'response' => $this,
-                    ]);
-                } else {
-                    $this->body = $decoded;
-                }
-            } elseif ($content_encoding === 'deflate') {
-                $decoded = $this->decodeCompressedBody(
-                    $body,
-                    static fn (string $value): string|false => gzinflate($value)
-                );
-                if ($decoded === false) {
-                    DecompressionException::raise('Failed to deflate response from "{url}".', [
-                        'url' => $request->getUrl(),
-                        'request' => $request,
-                        'response' => $this,
-                    ]);
-                } else {
-                    $this->body = $decoded;
-                }
-            }
-        }
     }
 
     /**
@@ -160,16 +116,6 @@ class Response implements JsonSerializable, Stringable
         }
 
         return false;
-    }
-
-    /**
-     * Run native decompression; rely on <code>false</code> return and suppress stray warnings from extensions.
-     */
-    protected function decodeCompressedBody(string $body, callable $decoder): string|false
-    {
-        $decoded = @$decoder($body);
-
-        return $decoded === false ? false : (string)$decoded;
     }
 
     /**

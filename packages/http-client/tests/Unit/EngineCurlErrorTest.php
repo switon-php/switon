@@ -92,62 +92,6 @@ class EngineCurlErrorTest extends TestCase
         $engine->request($this->makeRequest(), null);
     }
 
-    public function testRetriesWithEncodingNoneWhenErrnoIs23ThenSucceeds(): void
-    {
-        $curl = new class () extends FakeCurl {
-            public int $execCalls = 0;
-            public array $errnoByCall = [23, 0];
-
-            public function exec(mixed $handle): string|bool
-            {
-                $this->execCalls++;
-                return "HTTP/1.1 200 OK\r\n\r\nok";
-            }
-
-            public function errno(mixed $handle): int
-            {
-                return $this->errnoByCall[$this->execCalls - 1] ?? 0;
-            }
-        };
-        $curl->info[CURLINFO_HEADER_SIZE] = 19;
-        $curl->info[CURLINFO_PRIMARY_IP] = '127.0.0.1';
-
-        $engine = $this->makeEngineWithFakeCurl($curl);
-        $response = $engine->request($this->makeRequest(), null);
-
-        $this->assertSame(2, $curl->execCalls);
-        $this->assertSame('none', $curl->options[CURLOPT_ENCODING] ?? null);
-        $this->assertSame('ok', $response->body);
-    }
-
-    public function testRetriesWithEncodingNoneWhenErrnoIs61ThenSucceeds(): void
-    {
-        $curl = new class () extends FakeCurl {
-            public int $execCalls = 0;
-            public array $errnoByCall = [61, 0];
-
-            public function exec(mixed $handle): string|bool
-            {
-                $this->execCalls++;
-                return "HTTP/1.1 200 OK\r\n\r\nok";
-            }
-
-            public function errno(mixed $handle): int
-            {
-                return $this->errnoByCall[$this->execCalls - 1] ?? 0;
-            }
-        };
-        $curl->info[CURLINFO_HEADER_SIZE] = 19;
-        $curl->info[CURLINFO_PRIMARY_IP] = '127.0.0.1';
-
-        $engine = $this->makeEngineWithFakeCurl($curl);
-        $response = $engine->request($this->makeRequest(), null);
-
-        $this->assertSame(2, $curl->execCalls);
-        $this->assertSame('none', $curl->options[CURLOPT_ENCODING] ?? null);
-        $this->assertSame('ok', $response->body);
-    }
-
     public function testDnsExceptionForProxyResolutionFailure(): void
     {
         $curl = new FakeCurl();
@@ -202,46 +146,20 @@ class EngineCurlErrorTest extends TestCase
         $engine->request($this->makeRequest(), null);
     }
 
-    public function testRetryAfterErrno23ThenDnsFailureThrowsDnsException(): void
+    public function testErrno23IsNotRetried(): void
     {
-        $curl = new class () extends FakeCurl {
-            public int $execCalls = 0;
-            public array $errnoByCall = [23, CURLE_COULDNT_RESOLVE_HOST];
-
-            public function exec(mixed $handle): string|bool
-            {
-                $this->execCalls++;
-                return "HTTP/1.1 200 OK\r\n\r\nok";
-            }
-
-            public function errno(mixed $handle): int
-            {
-                return $this->errnoByCall[$this->execCalls - 1] ?? 0;
-            }
-        };
+        $curl = new FakeCurl();
+        $curl->errno = 23;
         $engine = $this->makeEngineWithFakeCurl($curl);
 
-        $this->expectException(DnsException::class);
+        $this->expectException(ConnectionException::class);
         $engine->request($this->makeRequest(), null);
     }
 
-    public function testRetryAfterErrno61ThenConnectionFailureThrowsConnectionException(): void
+    public function testErrno61IsNotRetried(): void
     {
-        $curl = new class () extends FakeCurl {
-            public int $execCalls = 0;
-            public array $errnoByCall = [61, CURLE_COULDNT_CONNECT];
-
-            public function exec(mixed $handle): string|bool
-            {
-                $this->execCalls++;
-                return "HTTP/1.1 200 OK\r\n\r\nok";
-            }
-
-            public function errno(mixed $handle): int
-            {
-                return $this->errnoByCall[$this->execCalls - 1] ?? 0;
-            }
-        };
+        $curl = new FakeCurl();
+        $curl->errno = 61;
         $engine = $this->makeEngineWithFakeCurl($curl);
 
         $this->expectException(ConnectionException::class);

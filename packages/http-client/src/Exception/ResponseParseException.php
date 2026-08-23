@@ -11,13 +11,11 @@ namespace Switon\HttpClient\Exception;
  * content validation failed after the response arrived.
  *
  * Road-signs:
- * - gzip/deflate decoding
  * - JSON validation
  * - unexpected response content type
  *
  * @see \Switon\HttpClient\Exception\ResponseException
  * @see \Switon\HttpClient\Response Typical raise site
- * @see \Switon\HttpClient\Exception\DecompressionException
  * @see \Switon\HttpClient\Exception\InvalidJsonException
  * @see \Switon\HttpClient\Exception\BadResponseException Typical raise path
  * @see \Switon\HttpClient\Exception\HttpStatusException

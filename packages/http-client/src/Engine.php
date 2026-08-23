@@ -18,7 +18,9 @@ use Switon\HttpClient\Exception\UnsupportedProxyException;
 use function explode;
 use function is_array;
 use function is_int;
+use function is_string;
 use function parse_url;
+use function strcasecmp;
 use function substr;
 use function constant;
 use function defined;
@@ -133,13 +135,22 @@ class Engine implements EngineInterface
         return $parts;
     }
 
+    /**
+     * cURL decompresses the response. This method only chooses the encoding.
+     *
+     * A missing <code>Accept-Encoding</code> is stored as <code>''</code> and passed to
+     * <code>CURLOPT_ENCODING</code>. Empty means every encoding this cURL build supports
+     * (native curl and the Swoole hook expand that list themselves). cURL sends the header
+     * and inflates the body. <code>Content-Encoding</code> may still be present; the body
+     * is already usable and is not decoded again. An explicit header value is passed through.
+     */
     public function request(Request $request, ?string $body): Response
     {
         $content = '';
         $header_length = 0;
 
         if (!$request->hasHeader('Accept-Encoding')) {
-            $request->setHeader('Accept-Encoding', 'gzip, deflate');
+            $request->setHeader('Accept-Encoding', '');
         }
 
         if (($curl = $this->handle) === null) {
@@ -211,9 +222,16 @@ class Engine implements EngineInterface
 
             $headers = [];
             foreach ($request->getHeaders() as $name => $value) {
+                if (is_string($name) && strcasecmp($name, 'Accept-Encoding') === 0) {
+                    continue;
+                }
                 $headers[] = is_int($name) ? $value : "$name: $value";
             }
             $this->curl->setopt($curl, CURLOPT_HTTPHEADER, $headers);
+            $acceptEncoding = $request->getHeader('Accept-Encoding', '');
+            if (is_string($acceptEncoding)) {
+                $this->curl->setopt($curl, CURLOPT_ENCODING, $acceptEncoding);
+            }
 
             $shouldAbort = $request->getOption(RequestOptions::SHOULD_ABORT);
             if (is_callable($shouldAbort)) {
@@ -238,12 +256,6 @@ class Engine implements EngineInterface
             $content = $this->curl->exec($curl);
 
             $errno = $this->curl->errno($curl);
-            if ($errno === 23 || $errno === 61) {
-                $this->curl->setopt($curl, CURLOPT_ENCODING, 'none');
-                $content = $this->curl->exec($curl);
-                $errno = $this->curl->errno($curl);
-            }
-
             if ($errno) {
                 $context = [
                     'url' => $request->getUrl(),
