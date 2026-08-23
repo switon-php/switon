@@ -205,6 +205,8 @@ class SiteSearch implements SiteSearchInterface
     }
 
     /**
+     * <code>CURLOPT_ENCODING</code> is <code>''</code>: cURL advertises every encoding it supports and inflates the body.
+     *
      * @param callable(): bool $shouldAbort
      *
      * @return array{body: string, status: int}
@@ -225,6 +227,7 @@ class SiteSearch implements SiteSearchInterface
             CURLOPT_TIMEOUT => $this->timeout,
             CURLOPT_USERAGENT => $this->userAgent !== '' ? $this->userAgent : self::DEFAULT_USER_AGENT,
             CURLOPT_HTTPHEADER => ['Accept: ' . $accept],
+            CURLOPT_ENCODING => '',
             CURLOPT_NOPROGRESS => false,
             CURLOPT_PROGRESSFUNCTION => static function (mixed $resource, float $downloadSize, float $downloaded, float $uploadSize, float $uploaded) use ($shouldAbort): int {
                 return $shouldAbort() ? 1 : 0;
