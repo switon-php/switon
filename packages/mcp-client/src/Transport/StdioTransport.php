@@ -51,7 +51,7 @@ use function usleep;
 /** Newline-delimited JSON-RPC over a child process. */
 class StdioTransport implements StdioTransportInterface
 {
-    protected const float ABORT_POLL_SECONDS = 0.1;
+    protected const float ABORT_POLL_SECONDS = 0.01;
     /** Stderr bytes kept for the next read-failure message. */
     protected const int STDERR_TAIL = 2048;
     /** Stderr bytes drained between stdout polls, so a chatty child cannot fill the pipe. */
