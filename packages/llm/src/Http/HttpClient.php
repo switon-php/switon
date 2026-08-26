@@ -30,11 +30,15 @@ use function trim;
  * Curl-backed HTTP client for LLM requests (JSON and SSE).
  *
  * <code>CURLOPT_ENCODING</code> is <code>''</code>: cURL advertises every encoding it supports and inflates the body.
+ * Name lookup and the TCP/TLS handshake fail after {@see self::CONNECT_TIMEOUT_MS} milliseconds.
  *
  * @see \Switon\Llm\Http\HttpClientInterface
  */
 class HttpClient implements HttpClientInterface
 {
+    /** Connect phase only: name lookup plus TCP/TLS. The stream idle timeout is separate. */
+    protected const int CONNECT_TIMEOUT_MS = 1500;
+
     #[Autowired] protected CurlInterface $curl;
     #[Autowired] protected EventDispatcherInterface $eventDispatcher;
     #[Autowired] protected ClockInterface $clock;
@@ -66,6 +70,7 @@ class HttpClient implements HttpClientInterface
             $this->curl->setopt($handle, CURLOPT_HTTPHEADER, $wireHeaders);
             // '' = every encoding this cURL build supports; cURL inflates the body.
             $this->curl->setopt($handle, CURLOPT_ENCODING, '');
+            $this->curl->setopt($handle, CURLOPT_CONNECTTIMEOUT_MS, self::CONNECT_TIMEOUT_MS);
             $this->curl->setopt($handle, CURLOPT_TIMEOUT, $requesting->timeout);
             $this->curl->setopt($handle, CURLOPT_RETURNTRANSFER, true);
             $this->curl->setopt(
@@ -193,8 +198,8 @@ class HttpClient implements HttpClientInterface
             $this->curl->setopt($handle, CURLOPT_ENCODING, '');
             // Streaming: no wall-clock CURLOPT_TIMEOUT — abort only on idle stall (no bytes).
             $this->curl->setopt($handle, CURLOPT_TIMEOUT, 0);
+            $this->curl->setopt($handle, CURLOPT_CONNECTTIMEOUT_MS, self::CONNECT_TIMEOUT_MS);
             $idleSeconds = max(1, $requesting->timeout);
-            $this->curl->setopt($handle, CURLOPT_CONNECTTIMEOUT, $idleSeconds);
             $lastByteAt = $this->clock->microtime();
             $this->curl->setopt($handle, CURLOPT_NOPROGRESS, false);
             // CURLOPT_PROGRESSFUNCTION: Swoole's curl hook rejects CURLOPT_XFERINFOFUNCTION (20219).

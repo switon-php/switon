@@ -73,6 +73,7 @@ bash bin/console config:options 'Switon\Llm\LlmDiscoveryInterface'
 ## Keep in Mind {#keep-in-mind}
 
 - No models means the catalog file is missing, or `file` is null and no providers are bound.
+- Name lookup and the TCP/TLS handshake fail after 1.5 seconds. After the first byte, a stream still waits out the idle timeout (default 60 seconds) with no further bytes.
 - An unknown name is rejected. It does not fall back to the first model.
 - `main` works only when the catalog declares that alias.
 

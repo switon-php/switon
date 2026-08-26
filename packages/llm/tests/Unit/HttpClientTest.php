@@ -38,6 +38,7 @@ class HttpClientTest extends TestCase
         $response = $httpClient->post('https://api.example.test/v1/chat/completions', ['Authorization' => 'Bearer x'], '{}');
 
         $this->assertSame('', $curl->options[CURLOPT_ENCODING] ?? null);
+        $this->assertSame(1500, $curl->options[CURLOPT_CONNECTTIMEOUT_MS] ?? null);
         $this->assertSame(200, $response->statusCode);
         $this->assertSame('{"ok":true}', $response->body);
         $this->assertSame('application/json', $response->headers['content-type']);
@@ -184,7 +185,7 @@ class HttpClientTest extends TestCase
         $this->assertSame(['data: hello', 'data: [DONE]'], $lines);
         $this->assertSame('', $curl->options[CURLOPT_ENCODING] ?? null);
         $this->assertSame(0, $curl->options[CURLOPT_TIMEOUT] ?? null);
-        $this->assertSame(60, $curl->options[CURLOPT_CONNECTTIMEOUT] ?? null);
+        $this->assertSame(1500, $curl->options[CURLOPT_CONNECTTIMEOUT_MS] ?? null);
         $this->assertArrayHasKey(CURLOPT_PROGRESSFUNCTION, $curl->options);
 
         $streaming = $dispatcher->getEventsByClass(HttpStreaming::class);
