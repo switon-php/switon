@@ -562,7 +562,7 @@ class AgentCommand
         $watcher = Coroutine::create(function () use ($agent): void {
             // Poll the SIGINT flag; Agent::cancel() blocks, so it must run on a coroutine, not a handler.
             while (true) {
-                Coroutine::sleep(0.05);
+                Coroutine::sleep(0.01);
                 if (!$this->interrupted) {
                     continue;
                 }
