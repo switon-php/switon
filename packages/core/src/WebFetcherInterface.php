@@ -11,8 +11,9 @@ namespace Switon\Core;
  * for a site's cookies or a rendered DOM. A browser implementation applies them. The curl
  * implementation honors `timeout` and `should_abort` and ignores the other two.
  *
- * Guidance: the container binds this to {@see \Switon\Cdp\HeadlessChrome}. Inject
- * {@see \Switon\HttpClient\HttpClientInterface} when the call should go over curl. The contract
+ * Guidance: {@see \Switon\WebFetcher\ServiceProvider} binds this to headless Chrome when `switon/cdp`
+ * is installed, otherwise to Playwright. Inject {@see \Switon\HttpClient\HttpClientInterface} when the
+ * call should go over curl. The contract
  * lives here so a caller can name the fetch without depending on the driver package.
  *
  * Guidance: this returns the raw response. To read a page as text, use
