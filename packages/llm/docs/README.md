@@ -54,6 +54,16 @@ An `apiKey` line is stored, even when the value is empty. Leave the line out to 
 
 To skip the file and declare the catalog in the app instead, set `file` to null on `Switon\Llm\LlmDiscoveryInterface`.
 
+### Import {#import}
+
+`llm:import` reads Codex, Claude Code, OpenCode, and Pi, then writes `~/.switon/llm.yml`.
+
+Codex contributes the active `model` on `model_provider` (`~/.codex/config.toml`). Claude Code contributes `ANTHROPIC_BASE_URL` (`/v1` is added when absent), `ANTHROPIC_MODEL` / the default model variables, and the settings `model` field (`~/.claude/settings.json`, then `settings.local.json`). OpenCode contributes each provider from `providers` or `provider` (`~/.config/opencode/opencode.json`, JSONC allowed); a package containing `anthropic` uses the Anthropic client, `modelID` is the wire id, and `limit.context` is stored as `window`. Pi contributes `~/.pi/agent/models.json` (`openai-completions` and `openai-responses` use the OpenAI client, `anthropic-messages` uses Anthropic) and takes a missing key from `auth.json`. Pi `contextWindow` is stored as `window`.
+
+The same protocol and base URL become one provider, so two agents on one host do not create two entries. A Codex provider that names no model is skipped. MiniMax Claude URLs are rewritten to the Anthropic path this client calls.
+
+An existing catalog is refused unless `--force` is passed. `--force` keeps an existing provider's name and key, and appends model ids that are not already there. `--dry` prints the table and does not write. The key is not printed.
+
 ### Option Discovery {#option-discovery}
 
 ```bash

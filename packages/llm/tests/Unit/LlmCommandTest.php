@@ -11,6 +11,10 @@ use Switon\Core\ConsoleInterface;
 use Switon\Core\Json;
 use Switon\Llm\Anthropic;
 use Switon\Llm\Command\LlmCommand;
+use Switon\Llm\Import\ClaudeImporter;
+use Switon\Llm\Import\CodexImporter;
+use Switon\Llm\Import\OpenCodeImporter;
+use Switon\Llm\Import\PiImporter;
 use Switon\Llm\Http\HttpClient;
 use Switon\Llm\Http\HttpClientInterface;
 use Switon\Llm\LlmDiscovery;
@@ -410,6 +414,93 @@ class LlmCommandTest extends TestCase
         $this->assertSame(0, $this->command()->pingAction('minimax/M3', '', $image, $video));
 
         return $http;
+    }
+
+    public function testImportRefusesAnExistingCatalog(): void
+    {
+        $dir = $this->importDir();
+        $file = $dir . '/llm.yml';
+        file_put_contents($file, "providers: {}\n");
+        $this->bindImport($dir, $file);
+        $this->console->expects($this->once())
+            ->method('writeLn')
+            ->with($file . ' already exists; pass --force to merge.');
+
+        $this->assertSame(ConsoleInterface::INVALID, $this->command()->importAction());
+        $this->assertSame("providers: {}\n", file_get_contents($file));
+    }
+
+    public function testImportWritesMergedCatalogWithoutPrintingTheKey(): void
+    {
+        $dir = $this->importDir();
+        $file = $dir . '/llm.yml';
+        file_put_contents($dir . '/config.toml', <<<'TOML'
+model_provider = "sub2api"
+model = "glm-5.3"
+
+[model_providers.sub2api]
+base_url = "https://open.example/api/v1"
+experimental_bearer_token = "sk-secret"
+TOML);
+        file_put_contents($dir . '/settings.json', json_encode([
+            'env' => [
+                'ANTHROPIC_BASE_URL' => 'https://api.minimaxi.com/v1',
+                'ANTHROPIC_AUTH_TOKEN' => 'sk-claude',
+                'ANTHROPIC_MODEL' => 'MiniMax-M2.7',
+            ],
+        ], JSON_THROW_ON_ERROR));
+        $this->bindImport($dir, $file);
+        $lines = [];
+        $this->console->expects($this->atLeastOnce())
+            ->method('writeLn')
+            ->willReturnCallback(static function (string $message) use (&$lines): void {
+                $lines[] = $message;
+            });
+        $this->console->expects($this->once())->method('table');
+
+        $this->assertSame(0, $this->command()->importAction());
+        $written = (string) file_get_contents($file);
+        $this->assertStringContainsString('glm-5.3', $written);
+        $this->assertStringContainsString('https://api.minimaxi.com/anthropic/v1', $written);
+        $this->assertStringContainsString('sk-secret', $written);
+        $joined = implode("\n", $lines);
+        $this->assertStringNotContainsString('sk-secret', $joined);
+        $this->assertStringNotContainsString('sk-claude', $joined);
+        $this->assertSame(0600, fileperms($file) & 0777);
+    }
+
+    protected function importDir(): string
+    {
+        $dir = sys_get_temp_dir() . '/switon-llm-import-cmd-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+
+        return $dir;
+    }
+
+    protected function bindImport(string $dir, string $file): void
+    {
+        $this->container->set(CodexImporter::class, [
+            'class' => CodexImporter::class,
+            'file' => $dir . '/config.toml',
+        ]);
+        $this->container->set(ClaudeImporter::class, [
+            'class' => ClaudeImporter::class,
+            'file' => $dir . '/settings.json',
+            'localFile' => $dir . '/settings.local.json',
+        ]);
+        $this->container->set(OpenCodeImporter::class, [
+            'class' => OpenCodeImporter::class,
+            'file' => $dir . '/opencode.json',
+        ]);
+        $this->container->set(PiImporter::class, [
+            'class' => PiImporter::class,
+            'file' => $dir . '/models.json',
+            'authFile' => $dir . '/auth.json',
+        ]);
+        $this->container->set(LlmCommand::class, [
+            'class' => LlmCommand::class,
+            'file' => $file,
+        ]);
     }
 
     protected function command(): LlmCommand

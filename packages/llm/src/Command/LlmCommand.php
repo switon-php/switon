@@ -15,14 +15,25 @@ use Switon\Ai\Turn;
 use Switon\Ai\TurnStatus;
 use Switon\Core\Attribute\Autowired;
 use Switon\Core\ConsoleInterface;
+use Switon\Core\FilesystemInterface;
 use Switon\Core\Json;
 use Switon\Llm\AbstractLlm;
 use Switon\Llm\Exception\HttpStatusException;
+use Switon\Llm\Import\CatalogMerge;
+use Switon\Llm\Import\ClaudeImporter;
+use Switon\Llm\Import\ImporterInterface;
+use Switon\Llm\Import\CodexImporter;
+use Switon\Llm\Import\OpenCodeImporter;
+use Switon\Llm\Import\PiImporter;
 use Switon\Llm\LlmDiscoveryInterface;
 use Switon\Llm\LlmProvidersInterface;
+use Switon\Yaml\YamlReaderInterface;
+use Switon\Yaml\YamlWriterInterface;
 use Throwable;
 
+use function chmod;
 use function implode;
+use function is_array;
 use function is_string;
 use function parse_url;
 use function pathinfo;
@@ -41,6 +52,17 @@ class LlmCommand
 {
     #[Autowired] protected ConsoleInterface $console;
     #[Autowired] protected LlmProvidersInterface $providers;
+    #[Autowired] protected CodexImporter $codex;
+    #[Autowired] protected ClaudeImporter $claude;
+    #[Autowired] protected OpenCodeImporter $opencode;
+    #[Autowired] protected PiImporter $pi;
+    #[Autowired] protected CatalogMerge $catalogMerge;
+    #[Autowired] protected FilesystemInterface $filesystem;
+    #[Autowired] protected YamlReaderInterface $yamlReader;
+    #[Autowired] protected YamlWriterInterface $yamlWriter;
+
+    /** Catalog written by {@see importAction()}. */
+    #[Autowired] protected string $file = '~/.switon/llm.yml';
 
     /**
      * Prints the catalog. Alias keys are columns, not rows.
@@ -175,6 +197,102 @@ class LlmCommand
         }
 
         return 0;
+    }
+
+    /**
+     * Import Codex and Claude Code into the catalog.
+     *
+     * The same protocol and base URL become one provider. An existing catalog is left
+     * untouched unless <code>--force</code> is set; then an existing provider keeps its
+     * name and key, and new model ids are appended. The key is not printed.
+     *
+     * @param bool $force Merge into an existing catalog file
+     * @param bool $dry Print the result and do not write
+     */
+    public function importAction(bool $force = false, bool $dry = false): int
+    {
+        $exists = $this->filesystem->exists($this->file);
+        if ($exists && !$force && !$dry) {
+            $this->console->writeLn($this->file . ' already exists; pass --force to merge.');
+
+            return ConsoleInterface::INVALID;
+        }
+
+        try {
+            $collected = $this->collect();
+        } catch (Throwable $e) {
+            return $this->console->error($e->getMessage());
+        }
+        if ($collected['sources'] === []) {
+            $this->console->writeLn('No Codex, Claude Code, OpenCode, or Pi config found.');
+
+            return ConsoleInterface::SUCCESS;
+        }
+
+        $document = [];
+        if ($exists) {
+            try {
+                $loaded = $this->yamlReader->load($this->file);
+                $document = is_array($loaded) ? $loaded : [];
+            } catch (Throwable $e) {
+                return $this->console->error($e->getMessage());
+            }
+        }
+
+        $merged = $this->catalogMerge->merge($document, $collected['endpoints']);
+        if (!$dry) {
+            try {
+                $this->yamlWriter->write($this->file, $merged['document']);
+                chmod($this->filesystem->resolve($this->file), 0600);
+            } catch (Throwable $e) {
+                return $this->console->error($e->getMessage());
+            }
+        }
+
+        $this->console->writeLn($dry ? 'Dry run; ' . $this->file . ' was not written.' : 'Wrote ' . $this->file . '.');
+        $this->console->writeLn('From:');
+        foreach ($collected['sources'] as $path) {
+            $this->console->writeLn('  ' . $path);
+        }
+        if ($collected['skipped'] > 0) {
+            $this->console->writeLn('Skipped ' . $collected['skipped'] . ' Codex providers that name no model.');
+        }
+        if ($merged['rows'] === []) {
+            $this->console->writeLn('No models imported.');
+
+            return ConsoleInterface::SUCCESS;
+        }
+
+        $rows = [];
+        foreach ($merged['rows'] as $row) {
+            $rows[] = [$row['name'], $row['baseUrl'], $row['models']];
+        }
+        $this->console->table(['provider', 'baseUrl', 'models'], $rows);
+
+        return ConsoleInterface::SUCCESS;
+    }
+
+    /**
+     * @return array{sources: list<string>, skipped: int, endpoints: list<array{name: string, class: string, baseUrl: string, apiKey: string, models: list<string>, description: string, windows?: array<string, int>}>}
+     *
+     * @see ImporterInterface::collect()
+     */
+    protected function collect(): array
+    {
+        $sources = [];
+        $skipped = 0;
+        $endpoints = [];
+        foreach ([$this->codex->collect(), $this->claude->collect(), $this->opencode->collect(), $this->pi->collect()] as $found) {
+            $sources = [...$sources, ...$found['sources']];
+            $skipped += $found['skipped'];
+            $endpoints = [...$endpoints, ...$found['endpoints']];
+        }
+
+        return [
+            'sources' => $sources,
+            'skipped' => $skipped,
+            'endpoints' => CatalogMerge::collapse($endpoints),
+        ];
     }
 
     /**

@@ -14,6 +14,10 @@ Short answers for setup and lookup.
 
 `~/.switon/llm.yml`. A missing file leaves the catalog empty. Set `file: null` on `Switon\Llm\LlmDiscoveryInterface` to ignore that path and use the app config instead.
 
+### How do I import an existing agent config? {#import}
+
+`bash bin/console llm:import` reads Codex, Claude Code, OpenCode, and Pi. Same protocol and base URL become one provider. An existing file needs `--force`. `--dry` does not write. See [Import](README.md#import).
+
 ## Lookup {#lookup}
 
 ### Which names work? {#names}
