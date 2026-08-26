@@ -7,6 +7,7 @@ namespace Switon\Tooling\Tests\Unit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Switon\Ai\AgentInterface;
 use Switon\Ai\Event\ToolResultDelta;
+use Switon\Ai\Thread;
 use Switon\Ai\ToolCall;
 use Switon\Ai\ToolInterface;
 use Switon\Ai\ToolSchema;
@@ -29,6 +30,8 @@ use function posix_kill;
 use function random_bytes;
 use function rmdir;
 use function str_contains;
+use function str_repeat;
+use function strlen;
 use function sys_get_temp_dir;
 use function trim;
 use function unlink;
@@ -69,45 +72,6 @@ class ProcessTest extends ToolTestCase
             }
         }
         @rmdir($dir);
-    }
-
-    public function testDecodeClosedExitCodeUsesRawCodeOnWindowsSemantics(): void
-    {
-        $subprocess = new class () extends Process {
-            protected function procCloseReturnsRawExitCode(): bool
-            {
-                return true;
-            }
-
-            public function exposeDecode(int $closed): int
-            {
-                return $this->decodeClosedExitCode($closed);
-            }
-        };
-
-        $this->assertSame(9009, $subprocess->exposeDecode(9009));
-        $this->assertSame(0xC0000135, $subprocess->exposeDecode(0xC0000135));
-        $this->assertSame(-1, $subprocess->exposeDecode(-1));
-    }
-
-    public function testDecodeClosedExitCodeUnpacksUnixWaitStatus(): void
-    {
-        $subprocess = new class () extends Process {
-            protected function procCloseReturnsRawExitCode(): bool
-            {
-                return false;
-            }
-
-            public function exposeDecode(int $closed): int
-            {
-                return $this->decodeClosedExitCode($closed);
-            }
-        };
-
-        $this->assertSame(35, $subprocess->exposeDecode(9009));
-        $this->assertSame(7, $subprocess->exposeDecode(7 << 8));
-        $this->assertSame(0, $subprocess->exposeDecode(0));
-        $this->assertSame(-1, $subprocess->exposeDecode(-1));
     }
 
     public function testCollectLinesStripsCarriageReturn(): void
@@ -340,6 +304,132 @@ PHP);
         $this->assertStringContainsString(Spiller::ceilingExceeded(5), $result['stdout']);
     }
 
+    public function testOutputKeepsStderrBesideStdout(): void
+    {
+        $agent = $this->hostWithSpill();
+        $result = $this->make(Process::class, [
+            'agent' => $agent,
+            'call' => new ToolCall(id: 'c1'),
+        ])->start(
+            [PHP_BINARY, '-r', 'fwrite(STDERR, "err-byte"); echo "out";'],
+            $agent->workspace(),
+            5,
+        )->output(new ToolResultDelta($this->tool(), 'c1', 'out', $agent, ''));
+
+        $this->assertStringContainsString('out', $result['stdout']);
+        $this->assertStringContainsString('err-byte', $result['stderr']);
+    }
+
+    public function testOutputMatchesANeedleStillInsideThePatternWindow(): void
+    {
+        $agent = $this->hostWithSpill();
+        $pad = Process::PATTERN_WINDOW_BYTES + 1024;
+        $result = $this->make(Process::class, [
+            'agent' => $agent,
+            'call' => new ToolCall(id: 'c1'),
+        ])->start(
+            [PHP_BINARY, '-r', 'echo str_repeat("a", ' . $pad . '), "TAILNEEDLE";'],
+            $agent->workspace(),
+            5,
+        )->output(new ToolResultDelta($this->tool(), 'c1', 'out', $agent, ''), 'TAILNEEDLE');
+
+        $this->assertTrue($result['matched']);
+    }
+
+    public function testLinesDropsBlankLines(): void
+    {
+        $agent = $this->hostWithSpill();
+        $result = $this->make(Process::class, [
+            'agent' => $agent,
+            'call' => new ToolCall(id: 'c1'),
+        ])->start([PHP_BINARY, '-r', 'echo "a\n\n\nb\n";'], $agent->workspace(), 5)
+            ->lines(new ToolResultDelta($this->tool(), 'c1', 'lines', $agent, ''), 10);
+
+        $this->assertSame(['a', 'b'], $result['lines']);
+    }
+
+    public function testOutputDropsChunksAfterTheCeilingIsFull(): void
+    {
+        $agent = $this->hostWithSpill();
+        $result = $this->make(HundredByteProcess::class, [
+            'agent' => $agent,
+            'call' => new ToolCall(id: 'c1'),
+        ])->start([PHP_BINARY, '-r', 'echo str_repeat("x", 100000);'], $agent->workspace(), 5)
+            ->output(new ToolResultDelta($this->tool(), 'c1', 'out', $agent, ''));
+
+        $this->assertStringContainsString(Spiller::ceilingExceeded(100), $result['stdout']);
+        $this->assertStringNotContainsString(str_repeat('x', 101), $result['stdout']);
+    }
+
+    public function testOutputReturnsTheRawBufferWhenSpillIsOff(): void
+    {
+        $agent = $this->hostWithSpill();
+        $body = str_repeat('q', 40 * 1024);
+        $result = $this->make(Process::class, [
+            'agent' => $agent,
+            'call' => new ToolCall(id: 'c1'),
+            'spill' => false,
+        ])->start([PHP_BINARY, '-r', 'echo str_repeat("q", 40960);'], $agent->workspace(), 5)
+            ->output(new ToolResultDelta($this->tool(), 'c1', 'out', $agent, ''));
+
+        $this->assertSame($body, $result['stdout']);
+        $this->assertSame(strlen($body), strlen($result['stdout']));
+    }
+
+    public function testOutputClipsInMemoryWhenTheThreadHasNoDatadir(): void
+    {
+        $agent = new ToolTestAgent(Thread::of('bare'), sys_get_temp_dir());
+        $result = $this->make(Process::class, [
+            'agent' => $agent,
+            'call' => new ToolCall(id: 'c1'),
+        ])->start([PHP_BINARY, '-r', 'echo str_repeat("q", 40960);'], $agent->workspace(), 5)
+            ->output(new ToolResultDelta($this->tool(), 'c1', 'out', $agent, ''));
+
+        $this->assertStringContainsString('[truncated:', $result['stdout']);
+        $this->assertStringNotContainsString('recall:', $result['stdout']);
+    }
+
+    public function testStartRejectsARelativeDirectory(): void
+    {
+        $process = $this->make(Process::class, [
+            'agent' => $this->hostWithSpill(),
+            'call' => new ToolCall(id: 'c1'),
+        ]);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Working directory must be absolute');
+
+        $process->start([PHP_BINARY, '-r', 'echo 1;'], 'relative', 5);
+    }
+
+    public function testStartThrowsWhenTheProgramCannotBeOpened(): void
+    {
+        $agent = $this->hostWithSpill();
+        $process = $this->make(Process::class, [
+            'agent' => $agent,
+            'call' => new ToolCall(id: 'c1'),
+        ]);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Failed to start process');
+
+        $process->start(['switon-process-missing-bin'], $agent->workspace(), 5);
+    }
+
+    public function testOutputThrowsBeforeTheProcessIsStarted(): void
+    {
+        $agent = $this->hostWithSpill();
+        $process = $this->make(Process::class, [
+            'agent' => $agent,
+            'call' => new ToolCall(id: 'c1'),
+        ]);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Process has not been started.');
+
+        $process->output(new ToolResultDelta($this->tool(), 'c1', 'out', $agent, ''));
+    }
+
     public function testWaitReturnsImmediatelyForANonPositiveDelay(): void
     {
         $process = $this->make(Process::class, [
@@ -394,5 +484,13 @@ class FiveByteProcess extends Process
     public function ceilingBytes(): int
     {
         return 5;
+    }
+}
+
+class HundredByteProcess extends Process
+{
+    public function ceilingBytes(): int
+    {
+        return 100;
     }
 }

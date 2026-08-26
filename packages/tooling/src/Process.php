@@ -10,40 +10,26 @@ use Switon\Ai\ToolCall;
 use Switon\Core\Attribute\Autowired;
 use Switon\Core\ClockInterface;
 use Switon\Core\Path;
-use Switon\Core\ProcessTree;
+use Switon\Core\Shell;
 use Switon\Eventing\EventDispatcherInterface;
 
 use function array_slice;
 use function count;
 use function explode;
 use function fclose;
-use function feof;
 use function fopen;
 use function fread;
-use function fseek;
-use function ftell;
 use function getenv;
 use function is_dir;
 use function is_file;
-use function is_int;
-use function is_resource;
-use function is_string;
 use function preg_match;
-use function proc_close;
-use function proc_get_status;
-use function proc_open;
-use function proc_terminate;
 use function rtrim;
 use function str_contains;
 use function str_replace;
-use function stream_get_meta_data;
-use function stream_set_blocking;
 use function strlen;
 use function strpos;
 use function substr;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
+use function usleep;
 
 use const DIRECTORY_SEPARATOR;
 use const PATH_SEPARATOR;
@@ -53,12 +39,13 @@ use const PHP_OS_FAMILY;
 /**
  * One process per instance for Linux, macOS, or Windows Git Bash. Do not reuse it.
  *
+ * The bytes come from {@see Shell}. This class adds the tool policy: pattern window, halt,
+ * line cap, ceiling marker, spill, and cancel as exit 130.
+ *
  * Guidance: {@see ProcessInterface::start()} opens it; {@see ProcessInterface::output()} or {@see ProcessInterface::lines()} collects once and closes it.
  */
 class Process implements ProcessInterface
 {
-    protected const float ABORT_POLL_SECONDS = 0.01;
-
     protected const int CANCELLED_EXIT_CODE = 130;
 
     #[Autowired] protected EventDispatcherInterface $eventDispatcher;
@@ -79,22 +66,9 @@ class Process implements ProcessInterface
     #[Autowired] protected AgentInterface $agent;
     #[Autowired] protected ToolCall $call;
 
-    /** @var resource */
-    protected $process;
-
-    /** @var array<int, resource> */
-    protected array $pipes = [];
-
-    /**
-     * Windows stdout/stderr files. A non-blocking `fread()` on a `proc_open` pipe still blocks.
-     *
-     * @var list<string>
-     */
-    protected array $captureFiles = [];
+    protected ?Shell $shell = null;
 
     protected float $startedAt = 0.0;
-
-    protected float $deadline = 0.0;
 
     /**
      * @param list<string> $command
@@ -103,77 +77,24 @@ class Process implements ProcessInterface
      */
     public function start(array $command, string $cwd, int $timeout): static
     {
-        $stdoutFile = null;
-        $stderrFile = null;
-        if (PHP_OS_FAMILY === 'Windows') {
-            $stdoutFile = tempnam(sys_get_temp_dir(), 'switon-proc-out-');
-            $stderrFile = tempnam(sys_get_temp_dir(), 'switon-proc-err-');
-            if ($stdoutFile === false || $stderrFile === false) {
-                if (is_string($stdoutFile)) {
-                    @unlink($stdoutFile);
-                }
-                if (is_string($stderrFile)) {
-                    @unlink($stderrFile);
-                }
-                Exception::raise('Failed to create process capture files.');
-            }
-            $descriptors = [
-                0 => ['pipe', 'r'],
-                1 => ['file', $stdoutFile, 'w'],
-                2 => ['file', $stderrFile, 'w'],
-            ];
-        } else {
-            $descriptors = [
-                0 => ['pipe', 'r'],
-                1 => ['pipe', 'w'],
-                2 => ['pipe', 'w'],
-            ];
+        if (!Path::isAbsolute($cwd)) {
+            Exception::raise('Working directory must be absolute, got "{cwd}".', ['cwd' => $cwd]);
         }
-
-        $cwd = $this->directory($cwd);
-        /** @var array<int, resource> $pipes */
-        $pipes = [];
-        try {
-            $this->process = $this->open($command, $descriptors, $pipes, $cwd);
-        } catch (Exception $e) {
-            if (is_string($stdoutFile)) {
-                @unlink($stdoutFile);
-            }
-            if (is_string($stderrFile)) {
-                @unlink($stderrFile);
-            }
-            throw $e;
+        if (!is_dir($cwd)) {
+            Exception::raise('Working directory does not exist.');
         }
-
-        fclose($pipes[0]);
-        if (is_string($stdoutFile) && is_string($stderrFile)) {
-            $stdout = fopen($stdoutFile, 'rb');
-            $stderr = fopen($stderrFile, 'rb');
-            if ($stdout === false || $stderr === false) {
-                if (is_resource($stdout)) {
-                    fclose($stdout);
-                }
-                if (is_resource($stderr)) {
-                    fclose($stderr);
-                }
-                if (is_resource($this->process)) {
-                    @proc_terminate($this->process);
-                    @proc_close($this->process);
-                }
-                @unlink($stdoutFile);
-                @unlink($stderrFile);
-                Exception::raise('Failed to open process capture files.');
-            }
-            $pipes[1] = $stdout;
-            $pipes[2] = $stderr;
-            $this->captureFiles = [$stdoutFile, $stderrFile];
-        }
-        stream_set_blocking($pipes[1], false);
-        stream_set_blocking($pipes[2], false);
-
-        $this->pipes = $pipes;
+        $timeout = max(1, $timeout);
         $this->startedAt = $this->clock->microtime();
-        $this->deadline = $this->startedAt + max(1, $timeout);
+        $this->shell = Shell::of($this->command($command), $cwd, $timeout, 0);
+        if (!$this->shell->started()) {
+            Exception::raise(
+                'Failed to start process "{command}"{cwd}.',
+                [
+                    'command' => $command[0] ?? '',
+                    'cwd' => ' in ' . $cwd,
+                ],
+            );
+        }
 
         return $this;
     }
@@ -194,74 +115,55 @@ class Process implements ProcessInterface
         ?string         $pattern = null,
         ?callable       $halt = null,
     ): array {
+        $shell = $this->requireShell();
         $pattern = $pattern !== null && $pattern !== '' ? $pattern : null;
-        if ($pattern !== null) {
-            $this->assertValidPattern($pattern);
+        if ($pattern !== null && @preg_match('#' . str_replace('#', '\#', $pattern) . '#s', '') === false) {
+            Exception::raise('Invalid pattern regex.');
         }
 
         $stdout = ['buffer' => '', 'capped' => false];
         $stderr = ['buffer' => '', 'capped' => false];
-        $timedOut = false;
-        $cancelled = false;
+        $windows = [1 => '', 2 => ''];
         $matched = false;
         $halted = false;
-        $exitCode = null;
-        $stdoutWindow = '';
-        $stderrWindow = '';
+        $regex = $pattern === null ? null : '#' . str_replace('#', '\#', $pattern) . '#s';
 
-        while (true) {
-            $stdoutWindow = $this->readCollect($this->pipes[1], $stdout, $delta, 'stdout', $pattern, $matched, $stdoutWindow, $halt, $halted);
-            $stderrWindow = $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', $pattern, $matched, $stderrWindow);
+        $result = $this->collect($shell, function (string $chunk, int $channel) use (
+            $delta,
+            $halt,
+            $regex,
+            &$stdout,
+            &$stderr,
+            &$windows,
+            &$matched,
+            &$halted,
+        ): bool {
+            if ($channel === 2) {
+                $this->emitDelta($delta, $chunk, 'stderr');
+                $stderr = $this->keep($stderr, $chunk);
+            } else {
+                $this->emitDelta($delta, $chunk, 'stdout');
+                $stdout = $this->keep($stdout, $chunk);
+            }
+            if ($channel === 1 && $halt !== null && !$halted && $halt($stdout['buffer']) === true) {
+                $halted = true;
 
-            if ($halted || ($pattern !== null && $matched)) {
-                $this->terminateTree();
-                if (!$halted) {
-                    $this->readCollect($this->pipes[1], $stdout, $delta, 'stdout', null, $matched);
+                return false;
+            }
+            if ($regex !== null && !$matched) {
+                $windows[$channel] .= $chunk;
+                if (strlen($windows[$channel]) > self::PATTERN_WINDOW_BYTES) {
+                    $windows[$channel] = substr($windows[$channel], -self::PATTERN_WINDOW_BYTES);
                 }
-                $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
-                break;
+                if (preg_match($regex, $windows[$channel]) === 1) {
+                    $matched = true;
+
+                    return false;
+                }
             }
 
-            if ($this->stopped()) {
-                $exitCode = $this->abort($delta, $stdout, $stderr);
-                $cancelled = true;
-                break;
-            }
-
-            $status = proc_get_status($this->process);
-            if (!$status['running']) {
-                $exitCode = $this->exitCodeFromStatus($status) ?? $exitCode;
-                $this->readCollect($this->pipes[1], $stdout, $delta, 'stdout', null, $matched);
-                $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
-                break;
-            }
-
-            $remaining = $this->deadline - $this->clock->microtime();
-            if ($remaining <= 0) {
-                $this->terminateTree();
-                $timedOut = true;
-                $this->readCollect($this->pipes[1], $stdout, $delta, 'stdout', null, $matched);
-                $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
-                break;
-            }
-
-            $this->wait(min(self::ABORT_POLL_SECONDS, $remaining));
-        }
-
-        $this->releasePipes();
-
-        $fromClose = $this->closeProcess();
-        $this->removeCaptureFiles();
-        $exitCode ??= $fromClose;
-
-        $result = ['exit' => $exitCode];
-        if ($timedOut) {
-            $result['timeout'] = true;
-        }
-        if ($cancelled) {
-            $result['cancelled'] = true;
-            $result['elapsed'] = $this->clock->elapsed($this->startedAt);
-        }
+            return true;
+        });
         if ($matched) {
             $result['matched'] = true;
         }
@@ -291,52 +193,41 @@ class Process implements ProcessInterface
         $lines = [];
         $lineRemainder = '';
         $truncated = false;
-        $stoppedEarly = false;
-        $timedOut = false;
-        $cancelled = false;
-        $exitCode = null;
-        $matched = false;
         $stderr = ['buffer' => '', 'capped' => false];
 
-        while (true) {
-            $this->readStdoutLines($this->pipes[1], $lines, $lineRemainder, $maxLines, $truncated, $stoppedEarly, $delta);
-            $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
+        $result = $this->collect($this->requireShell(), function (string $chunk, int $channel) use (
+            $delta,
+            $maxLines,
+            &$lines,
+            &$lineRemainder,
+            &$truncated,
+            &$stderr,
+        ): bool {
+            if ($channel === 2) {
+                $this->emitDelta($delta, $chunk, 'stderr');
+                $stderr = $this->keep($stderr, $chunk);
 
-            if ($this->stopped()) {
-                $this->terminateTree();
-                $this->readStdoutLines($this->pipes[1], $lines, $lineRemainder, $maxLines, $truncated, $stoppedEarly, $delta);
-                $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
-                $exitCode = self::CANCELLED_EXIT_CODE;
-                $cancelled = true;
-                break;
+                return true;
             }
 
-            if ($stoppedEarly) {
-                $this->terminateTree();
-                $this->readStdoutLines($this->pipes[1], $lines, $lineRemainder, $maxLines, $truncated, $stoppedEarly, $delta);
-                $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
-                break;
+            $this->emitDelta($delta, $chunk, 'stdout');
+            $lineRemainder .= $chunk;
+            while (($position = strpos($lineRemainder, "\n")) !== false) {
+                $line = rtrim(substr($lineRemainder, 0, $position), "\r");
+                $lineRemainder = substr($lineRemainder, $position + 1);
+                if ($line === '') {
+                    continue;
+                }
+                $lines[] = $line;
+                if (count($lines) > $maxLines) {
+                    $truncated = true;
+
+                    return false;
+                }
             }
 
-            $status = proc_get_status($this->process);
-            if (!$status['running']) {
-                $exitCode = $this->exitCodeFromStatus($status) ?? $exitCode;
-                $this->readStdoutLines($this->pipes[1], $lines, $lineRemainder, $maxLines, $truncated, $stoppedEarly, $delta);
-                $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
-                break;
-            }
-
-            $remaining = $this->deadline - $this->clock->microtime();
-            if ($remaining <= 0) {
-                $this->terminateTree();
-                $timedOut = true;
-                $this->readStdoutLines($this->pipes[1], $lines, $lineRemainder, $maxLines, $truncated, $stoppedEarly, $delta);
-                $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
-                break;
-            }
-
-            $this->wait(min(self::ABORT_POLL_SECONDS, $remaining));
-        }
+            return true;
+        });
 
         if ($lineRemainder !== '' && !$truncated) {
             $tail = rtrim($lineRemainder, "\r");
@@ -345,21 +236,7 @@ class Process implements ProcessInterface
             }
         }
 
-        $this->releasePipes();
-
-        $fromClose = $this->closeProcess();
-        $this->removeCaptureFiles();
-        $exitCode ??= $fromClose;
         $stderrText = $this->finish($stderr['buffer'], 'stderr');
-
-        $result = ['exit' => $exitCode];
-        if ($timedOut) {
-            $result['timeout'] = true;
-        }
-        if ($cancelled) {
-            $result['cancelled'] = true;
-            $result['elapsed'] = $this->clock->elapsed($this->startedAt);
-        }
         if ($truncated) {
             $result['truncated'] = true;
         }
@@ -372,42 +249,36 @@ class Process implements ProcessInterface
     }
 
     /**
-     * Guidance: an unusable directory is a configuration error — reported as "not absolute" when it is not.
+     * @param callable(string, int): bool $onChunk
+     *
+     * @return array{exit: int, timeout?: bool, cancelled?: bool, elapsed?: float}
      */
-    protected function directory(string $cwd): string
+    protected function collect(Shell $shell, callable $onChunk): array
     {
-        if (!Path::isAbsolute($cwd)) {
-            Exception::raise('Working directory must be absolute, got "{cwd}".', ['cwd' => $cwd]);
+        $cancelled = false;
+        $pumped = $shell->output($onChunk, function () use (&$cancelled): bool {
+            if (!$this->stopped()) {
+                return false;
+            }
+            $cancelled = true;
+
+            return true;
+        });
+        $result = ['exit' => $cancelled ? self::CANCELLED_EXIT_CODE : $pumped['exit']];
+        if ($pumped['timeout'] ?? false) {
+            $result['timeout'] = true;
+        }
+        if ($cancelled) {
+            $result['cancelled'] = true;
+            $result['elapsed'] = $this->clock->elapsed($this->startedAt);
         }
 
-        if (!is_dir($cwd)) {
-            Exception::raise('Working directory does not exist.');
-        }
-
-        return $cwd;
+        return $result;
     }
 
-    /**
-     * @param list<string> $command
-     * @param array<int, array{0: string, 1: string}> $descriptors
-     * @param array<int, resource>|null $pipes
-     *
-     * @return resource
-     */
-    protected function open(array $command, array $descriptors, ?array &$pipes, string $cwd)
+    protected function stopped(): bool
     {
-        $process = @proc_open($this->command($command), $descriptors, $pipes, $cwd, null, ['bypass_shell' => true]);
-        if (is_resource($process)) {
-            return $process;
-        }
-
-        Exception::raise(
-            'Failed to start process "{command}"{cwd}.',
-            [
-                'command' => $command[0] ?? '',
-                'cwd' => ' in ' . $cwd,
-            ],
-        );
+        return $this->agent->isCancelled() || $this->call->cancelled;
     }
 
     /**
@@ -428,7 +299,9 @@ class Process implements ProcessInterface
             return $command;
         }
 
-        $bash = $this->gitBash();
+        // System32 bash.exe is the WSL stub. Git bash runs #! scripts.
+        $root = getenv('ProgramFiles');
+        $bash = (is_string($root) && $root !== '' ? $root : 'C:\\Program Files') . '\\Git\\bin\\bash.exe';
         if (!is_file($bash)) {
             return $command;
         }
@@ -471,14 +344,6 @@ class Process implements ProcessInterface
         return null;
     }
 
-    /** System32 `bash.exe` is the WSL stub. Git bash is the one that runs `#!` scripts. */
-    protected function gitBash(): string
-    {
-        $root = getenv('ProgramFiles');
-
-        return (is_string($root) && $root !== '' ? $root : 'C:\\Program Files') . '\\Git\\bin\\bash.exe';
-    }
-
     /** Configured wall-clock cap in seconds. Override in tests for a short bound. */
     public function timeout(): int
     {
@@ -497,18 +362,44 @@ class Process implements ProcessInterface
             return;
         }
 
-        if (extension_loaded('swoole') && \Swoole\Coroutine::getCid() > 0) {
-            \Swoole\Coroutine::sleep($seconds);
-
-            return;
-        }
-
-        usleep((int)($seconds * 1_000_000));
+        usleep((int) ($seconds * 1_000_000));
     }
 
-    protected function stopped(): bool
+    protected function requireShell(): Shell
     {
-        return $this->agent->isCancelled() || $this->call->cancelled;
+        if ($this->shell instanceof Shell && $this->shell->started()) {
+            return $this->shell;
+        }
+
+        Exception::raise('Process has not been started.');
+    }
+
+    /**
+     * @param array{buffer: string, capped: bool} $stream
+     *
+     * @return array{buffer: string, capped: bool}
+     */
+    protected function keep(array $stream, string $chunk): array
+    {
+        if ($stream['capped']) {
+            return $stream;
+        }
+        $cap = $this->ceilingBytes();
+        $room = $cap - strlen($stream['buffer']);
+        if (strlen($chunk) > $room) {
+            $stream['buffer'] .= substr($chunk, 0, $room);
+            $stream['buffer'] .= Spiller::ceilingExceeded($cap);
+            $stream['capped'] = true;
+
+            return $stream;
+        }
+        $stream['buffer'] .= $chunk;
+        if (strlen($stream['buffer']) >= $cap) {
+            $stream['buffer'] .= Spiller::ceilingExceeded($cap);
+            $stream['capped'] = true;
+        }
+
+        return $stream;
     }
 
     /** Ceiling-capped text, clipped in memory or spilled under this call. */
@@ -532,210 +423,6 @@ class Process implements ProcessInterface
         );
     }
 
-    /**
-     * Map `proc_close()` return to a process exit code.
-     *
-     * Windows (incl. Git Bash PHP): already a raw exit code.
-     * Unix: may be a wait(2) status with the code in the high byte.
-     * Prefer `exitCodeFromStatus()` when available — Swoole-hooked
-     * `proc_close()` often returns 0 even on failure.
-     */
-    protected function decodeClosedExitCode(int $closed): int
-    {
-        if ($closed === -1) {
-            return -1;
-        }
-
-        return ProcessTree::exitCode($closed, $this->procCloseReturnsRawExitCode());
-    }
-
-    /** Override in tests to force Unix/Windows decode branches. */
-    protected function procCloseReturnsRawExitCode(): bool
-    {
-        return PHP_OS_FAMILY === 'Windows';
-    }
-
-    protected function releasePipes(): void
-    {
-        fclose($this->pipes[1]);
-        fclose($this->pipes[2]);
-    }
-
-    /** Unlink after the child closes the files. Windows refuses the delete while they are open. */
-    protected function removeCaptureFiles(): void
-    {
-        foreach ($this->captureFiles as $file) {
-            @unlink($file);
-        }
-        $this->captureFiles = [];
-    }
-
-    protected function assertValidPattern(string $pattern): void
-    {
-        if (@preg_match('#' . str_replace('#', '\#', $pattern) . '#s', '') === false) {
-            Exception::raise('Invalid pattern regex.');
-        }
-    }
-
-    /**
-     * @param resource $pipe
-     * @param array{buffer: string, capped: bool} $stream
-     * @param null|callable(string): bool $halt
-     *
-     * @return string newest bytes kept for pattern matching (a rolling window)
-     */
-    protected function readCollect(
-        $pipe,
-        array &$stream,
-        ?ToolResultDelta $delta,
-        string $channel,
-        ?string $pattern,
-        bool &$matched,
-        string $window = '',
-        ?callable $halt = null,
-        ?bool &$halted = null,
-    ): string {
-        if (!is_resource($pipe) || feof($pipe)) {
-            return $window;
-        }
-
-        $cap = $this->ceilingBytes();
-        while (true) {
-            $chunk = fread($pipe, 8192);
-            if ($chunk === false || $chunk === '') {
-                $this->clearFileEof($pipe);
-
-                return $window;
-            }
-
-            $this->emitDelta($delta, $chunk, $channel);
-            if (!$stream['capped']) {
-                $room = $cap - strlen($stream['buffer']);
-                if (strlen($chunk) > $room) {
-                    $stream['buffer'] .= substr($chunk, 0, $room);
-                    $stream['buffer'] .= Spiller::ceilingExceeded($cap);
-                    $stream['capped'] = true;
-                } else {
-                    $stream['buffer'] .= $chunk;
-                    if (strlen($stream['buffer']) >= $cap) {
-                        $stream['buffer'] .= Spiller::ceilingExceeded($cap);
-                        $stream['capped'] = true;
-                    }
-                }
-            }
-
-            if ($halt !== null && $halt($stream['buffer']) === true) {
-                $halted = true;
-                $this->clearFileEof($pipe);
-
-                return $window;
-            }
-
-            if ($pattern === null || $matched) {
-                continue;
-            }
-
-            $window = self::patternWindow($window . $chunk);
-            if (preg_match('#' . str_replace('#', '\#', $pattern) . '#s', $window) === 1) {
-                $matched = true;
-                $this->clearFileEof($pipe);
-
-                return $window;
-            }
-        }
-    }
-
-    /**
-     * A capture file stays at EOF after a short read. Rewind the flag so the next poll sees later bytes.
-     *
-     * @param resource $pipe
-     */
-    protected function clearFileEof($pipe): void
-    {
-        $meta = stream_get_meta_data($pipe);
-        if (($meta['seekable'] ?? false) !== true) {
-            return;
-        }
-        $pos = ftell($pipe);
-        if (is_int($pos)) {
-            fseek($pipe, $pos, SEEK_SET);
-        }
-    }
-
-    /** Keep the newest {@see self::PATTERN_WINDOW_BYTES} of a stream for pattern matching. */
-    protected static function patternWindow(string $window): string
-    {
-        if (strlen($window) <= self::PATTERN_WINDOW_BYTES) {
-            return $window;
-        }
-
-        return substr($window, -self::PATTERN_WINDOW_BYTES);
-    }
-
-    /**
-     * @param array{buffer: string, capped: bool} $stdout
-     * @param array{buffer: string, capped: bool} $stderr
-     */
-    protected function abort(?ToolResultDelta $delta, array &$stdout, array &$stderr): int
-    {
-        $this->terminateTree();
-        $matched = false;
-        $this->readCollect($this->pipes[1], $stdout, $delta, 'stdout', null, $matched);
-        $this->readCollect($this->pipes[2], $stderr, $delta, 'stderr', null, $matched);
-
-        return self::CANCELLED_EXIT_CODE;
-    }
-
-    /**
-     * @param resource $pipe
-     * @param list<string> $lines
-     */
-    protected function readStdoutLines(
-        $pipe,
-        array &$lines,
-        string &$lineRemainder,
-        int $maxLines,
-        bool &$truncated,
-        bool &$stoppedEarly,
-        ?ToolResultDelta $delta,
-    ): void {
-        if (!is_resource($pipe) || $stoppedEarly) {
-            return;
-        }
-        $this->clearFileEof($pipe);
-        if (feof($pipe)) {
-            return;
-        }
-
-        while (true) {
-            $chunk = fread($pipe, 8192);
-            if ($chunk === false || $chunk === '') {
-                $this->clearFileEof($pipe);
-
-                return;
-            }
-
-            $lineRemainder .= $chunk;
-            $this->emitDelta($delta, $chunk, 'stdout');
-
-            while (($position = strpos($lineRemainder, "\n")) !== false) {
-                $line = rtrim(substr($lineRemainder, 0, $position), "\r");
-                $lineRemainder = substr($lineRemainder, $position + 1);
-                if ($line === '') {
-                    continue;
-                }
-
-                $lines[] = $line;
-                if (count($lines) > $maxLines) {
-                    $truncated = true;
-                    $stoppedEarly = true;
-
-                    return;
-                }
-            }
-        }
-    }
-
     protected function emitDelta(?ToolResultDelta $delta, string $chunk, string $channel): void
     {
         if ($delta === null || $channel === '' || $chunk === '') {
@@ -745,68 +432,5 @@ class Process implements ProcessInterface
         $delta->chunk = $chunk;
         $delta->channel = $channel;
         $this->eventDispatcher->dispatch($delta);
-    }
-
-    /**
-     * Wait briefly for exit (escalate kill if needed), then `proc_close` with a bound.
-     */
-    protected function closeProcess(): int
-    {
-        $exitCode = null;
-        $waitUntil = $this->clock->microtime() + 1.0;
-        while (true) {
-            $status = proc_get_status($this->process);
-            if (!$status['running']) {
-                $exitCode = $this->exitCodeFromStatus($status);
-                break;
-            }
-            if ($this->clock->microtime() >= $waitUntil) {
-                $this->terminateTree();
-                $this->wait(0.05);
-                $status = proc_get_status($this->process);
-                $exitCode = $this->exitCodeFromStatus($status);
-                break;
-            }
-            $this->wait(0.02);
-        }
-
-        $closed = proc_close($this->process);
-        if ($exitCode !== null) {
-            return $exitCode;
-        }
-
-        return $this->decodeClosedExitCode($closed);
-    }
-
-    /**
-     * `proc_get_status()` exposes `exitcode` only on the first call after exit.
-     *
-     * @param array<string, mixed> $status
-     */
-    protected function exitCodeFromStatus(array $status): ?int
-    {
-        if (($status['running'] ?? true) === true) {
-            return null;
-        }
-
-        $code = $status['exitcode'] ?? -1;
-        if (!is_int($code) || $code < 0) {
-            return null;
-        }
-
-        return $code;
-    }
-
-    /**
-     * Stop this process and its descendants.
-     *
-     * The tree kill is {@see ProcessTree}. `proc_terminate` still runs so the `proc_open` handle is released.
-     */
-    protected function terminateTree(): void
-    {
-        $status = proc_get_status($this->process);
-        $pid = is_int($status['pid'] ?? null) ? $status['pid'] : 0;
-        ProcessTree::terminate($pid, 0.1, $this->wait(...));
-        proc_terminate($this->process, 9);
     }
 }

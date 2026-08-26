@@ -65,7 +65,7 @@ interface ProcessInterface
     public function ceilingBytes(): int;
 
     /**
-     * Coroutine-aware sleep: {@see \Swoole\Coroutine::sleep} inside a coroutine, else `usleep`.
+     * Pause for `$seconds`. `usleep` yields when Swoole's sleep hook is on.
      */
     public function wait(float $seconds): void;
 }
