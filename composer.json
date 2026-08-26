@@ -66,6 +66,7 @@
     "switon/queue": "^1.0",
     "switon/rpc": "^1.0",
     "switon/view": "^1.0",
+    "switon/webfetcher": "^1.0",
     "switon/langfuse": "^1.0",
     "switon/browser": "^1.0",
     "switon/cdp": "^1.0",
