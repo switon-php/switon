@@ -129,9 +129,9 @@ Applies to packages under `packages/*`.
 
 ## Visibility (MANDATORY)
 
-- ✅ Use `protected` by default for methods and properties.
-- ❌ Do not use `private` on classes, methods, or properties; use `protected` so subclasses and test stubs can extend or override.
-- ❌ Do not mark classes or methods `final`; framework code stays open for extension and test doubles.
+- ✅ Use `protected` by default for methods, properties, and constants.
+- ❌ Do not use `private` on classes, methods, properties, or constants; use `protected` so subclasses and test stubs can extend or override.
+- ❌ Do not mark classes, methods, or constants `final`; framework code stays open for extension and test doubles.
 - ✅ DTO, event, and context objects may use public properties when they act as plain data carriers.
 - ❌ Do not expose public mutable state on service objects.
 
