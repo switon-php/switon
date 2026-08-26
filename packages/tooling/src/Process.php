@@ -57,7 +57,7 @@ use const PHP_OS_FAMILY;
  */
 class Process implements ProcessInterface
 {
-    protected const float ABORT_POLL_SECONDS = 0.1;
+    protected const float ABORT_POLL_SECONDS = 0.01;
 
     protected const int CANCELLED_EXIT_CODE = 130;
 

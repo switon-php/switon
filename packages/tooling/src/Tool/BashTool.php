@@ -202,7 +202,7 @@ class BashTool extends AbstractTool
                     $result['timeout'] = true;
                     break;
                 }
-                $process->wait(min(0.1, $remaining));
+                $process->wait(min(0.01, $remaining));
             }
         } finally {
             @unlink($log);

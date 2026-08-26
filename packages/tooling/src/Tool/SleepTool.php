@@ -49,7 +49,7 @@ class SleepTool extends AbstractTool
             }
 
             $remaining = $deadline - $this->clock->microtime();
-            $this->clock->sleep(min(0.1, $remaining));
+            $this->clock->sleep(min(0.01, $remaining));
         }
 
         return [
