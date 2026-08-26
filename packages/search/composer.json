@@ -41,7 +41,7 @@
     "phpstan/extension-installer": "^1.4"
   },
   "suggest": {
-    "switon/cdp": "Provides the Switon\\Core\\WebFetcherInterface implementation these tools drive; without it a browser-backed site or engine cannot run."
+    "switon/webfetcher": "Binds Switon\\Core\\WebFetcherInterface. Without it a browser-backed site or engine cannot run."
   },
   "config": {
     "allow-plugins": {

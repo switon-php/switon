@@ -16,6 +16,7 @@ use Switon\Tooling\AbstractTool;
 use function array_keys;
 use function is_array;
 use function is_int;
+use function is_string;
 
 /** Tool `site_search`. `page` greater than 1 is rejected when the site has no `size`. */
 class SiteSearchTool extends AbstractTool
@@ -73,11 +74,15 @@ class SiteSearchTool extends AbstractTool
         );
 
         $status = null;
+        $engine = null;
         if (isset($returned['status'], $returned['results'])
             && is_int($returned['status']) && is_array($returned['results'])
         ) {
             $results = $returned['results'];
             $status = $returned['status'];
+            $engine = is_string($returned['engine'] ?? null) && $returned['engine'] !== ''
+                ? $returned['engine']
+                : null;
         } else {
             $results = $returned;
         }
@@ -88,9 +93,16 @@ class SiteSearchTool extends AbstractTool
             'page' => $page,
             'results' => $results,
         ];
+        if ($engine !== null) {
+            $payload['engine'] = $engine;
+        }
         if ($status !== null) {
             $payload['status'] = $status;
-        } elseif ($results === []) {
+        }
+        if ($status === 401) {
+            $where = $engine !== null ? ' in ' . $engine : '';
+            $payload['warning'] = 'Sign-in required (401)' . $where . '. Ask the user to log in there, then retry this search.';
+        } elseif ($status === null && $results === []) {
             $payload['warning'] = 'No results; the site may have changed, rate-limited, or returned empty.';
         }
 

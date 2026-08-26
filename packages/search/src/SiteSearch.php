@@ -32,9 +32,7 @@ use const CURLOPT_HTTPHEADER;
 use const CURLOPT_MAXREDIRS;
 use const CURLOPT_NOPROGRESS;
 use const CURLOPT_PROGRESSFUNCTION;
-use const CURLOPT_PROTOCOLS_STR;
 use const CURLOPT_PROXY;
-use const CURLOPT_REDIR_PROTOCOLS_STR;
 use const CURLOPT_RETURNTRANSFER;
 use const CURLOPT_TIMEOUT;
 use const CURLOPT_USERAGENT;
@@ -48,7 +46,7 @@ class SiteSearch implements SiteSearchInterface
     public const string DEFAULT_USER_AGENT = 'SwitonSearch/1.0 (+https://github.com/switon-php/search)';
 
     #[Autowired] protected SiteExtractorInterface $extractor;
-    #[Autowired] protected WebFetcherInterface $chrome;
+    #[Autowired] protected WebFetcherInterface $webFetcher;
 
     #[Autowired] protected int $timeout = 15;
     #[Autowired] protected string $userAgent = self::DEFAULT_USER_AGENT;
@@ -56,7 +54,7 @@ class SiteSearch implements SiteSearchInterface
     #[Autowired] protected ?string $proxy = null;
 
     /**
-     * @return list<array<string, string>>|array{results: list<array<string, string>>, status: int}
+     * @return list<array<string, string>>|array{results: list<array<string, string>>, status: int, engine?: string}
      */
     public function search(Site $site, string $query, int $maxResults, callable $shouldAbort, int $page = 1): array
     {
@@ -73,7 +71,12 @@ class SiteSearch implements SiteSearchInterface
         $url = $this->requestUrl($site, $query, $page, $maxResults);
         $fetched = $this->fetchForSite($site, $url, $this->refererUrl($site, $query), $shouldAbort);
         if ($fetched['status'] !== 200) {
-            return ['results' => [], 'status' => $fetched['status']];
+            $payload = ['results' => [], 'status' => $fetched['status']];
+            if (is_string($fetched['engine'] ?? null) && $fetched['engine'] !== '') {
+                $payload['engine'] = $fetched['engine'];
+            }
+
+            return $payload;
         }
         $body = $fetched['body'];
         if ($site->kind === 'json') {
@@ -105,7 +108,7 @@ class SiteSearch implements SiteSearchInterface
      *
      * @param callable(): bool $shouldAbort
      *
-     * @return array{body: string, status: int}
+     * @return array{body: string, status: int, engine?: string}
      */
     protected function fetchForSite(Site $definition, string $url, string $referer, callable $shouldAbort): array
     {
@@ -146,7 +149,7 @@ class SiteSearch implements SiteSearchInterface
      *
      * @param callable(): bool $shouldAbort
      *
-     * @return array{body: string, status: int}
+     * @return array{body: string, status: int, engine?: string}
      */
     protected function fetchInBrowser(Site $definition, string $url, string $referer, callable $shouldAbort): array
     {
@@ -160,7 +163,7 @@ class SiteSearch implements SiteSearchInterface
             // Same-host APIs are fetched as a path. An absolute URL is what the WAF rejects.
             $options[WebFetcherInterface::ORIGIN] = $origin;
 
-            return $this->chrome->fetch(
+            return $this->webFetcher->fetch(
                 $this->sameOriginPath($url, $origin),
                 'GET',
                 ['Referer' => $referer],
@@ -173,7 +176,7 @@ class SiteSearch implements SiteSearchInterface
             $options[WebFetcherInterface::READY] = $definition->ready;
         }
 
-        return $this->chrome->fetch($url, 'GET', [], null, $options);
+        return $this->webFetcher->fetch($url, 'GET', [], null, $options);
     }
 
     /** Same-host APIs are fetched as a path. An absolute URL is what the WAF rejects. */
@@ -209,7 +212,7 @@ class SiteSearch implements SiteSearchInterface
      *
      * @param callable(): bool $shouldAbort
      *
-     * @return array{body: string, status: int}
+     * @return array{body: string, status: int, engine?: string}
      */
     protected function fetchWithCurl(string $url, string $accept, callable $shouldAbort): array
     {
@@ -222,8 +225,6 @@ class SiteSearch implements SiteSearchInterface
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS => 8,
-            CURLOPT_PROTOCOLS_STR => 'HTTP,HTTPS',
-            CURLOPT_REDIR_PROTOCOLS_STR => 'HTTP,HTTPS',
             CURLOPT_TIMEOUT => $this->timeout,
             CURLOPT_USERAGENT => $this->userAgent !== '' ? $this->userAgent : self::DEFAULT_USER_AGENT,
             CURLOPT_HTTPHEADER => ['Accept: ' . $accept],
@@ -257,7 +258,7 @@ class SiteSearch implements SiteSearchInterface
             ]);
         }
 
-        return ['body' => $body, 'status' => $status];
+        return ['body' => $body, 'status' => $status, 'engine' => 'curl'];
     }
 
     /** Curl returns raw JSON. Chrome may wrap that JSON in `<pre>`. */

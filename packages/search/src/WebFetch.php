@@ -49,7 +49,7 @@ class WebFetch implements WebFetchInterface
     #[Autowired] protected int $ceiling = 32;
 
     #[Autowired] protected LlmHtmlInterface $llmHtml;
-    #[Autowired] protected WebFetcherInterface $chrome;
+    #[Autowired] protected WebFetcherInterface $webFetcher;
 
     /**
      * Fetch a URL and return readable page text (or raw body when `$raw`).
@@ -83,7 +83,7 @@ class WebFetch implements WebFetchInterface
      */
     protected function download(string $url, callable $shouldAbort): array
     {
-        $response = $this->chrome->fetch($url, 'GET', [], null, [
+        $response = $this->webFetcher->fetch($url, 'GET', [], null, [
             WebFetcherInterface::TIMEOUT => (float) $this->timeout,
             WebFetcherInterface::SHOULD_ABORT => $shouldAbort,
         ]);

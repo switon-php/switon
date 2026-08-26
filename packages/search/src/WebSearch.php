@@ -41,7 +41,7 @@ class WebSearch implements WebSearchInterface
         'zhihu' => ZhihuEngine::class,
     ];
 
-    #[Autowired] protected WebFetcherInterface $chrome;
+    #[Autowired] protected WebFetcherInterface $webFetcher;
 
     /** Per-engine fetch timeout in seconds. */
     #[Autowired] protected int $timeout = 15;
@@ -93,7 +93,7 @@ class WebSearch implements WebSearchInterface
                     }
                     $options[WebFetcherInterface::ORIGIN] = $engine->originUrl();
                 }
-                $response = $this->chrome->fetch($url, 'GET', $headers, null, $options);
+                $response = $this->webFetcher->fetch($url, 'GET', $headers, null, $options);
             } catch (Throwable) {
                 if ($this->aborted($shouldAbort)) {
                     Exception::raise('Web search aborted for query "{query}".', ['query' => $query]);

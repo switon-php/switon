@@ -305,10 +305,10 @@ class RecordingEngine implements \Switon\Search\Web\EngineInterface
 class ProbeWebSearch extends WebSearch
 {
     /** @param array<string, EngineInterface> $engines */
-    public function __construct(array $engines, WebFetcherInterface $chrome)
+    public function __construct(array $engines, WebFetcherInterface $webFetcher)
     {
         $this->engines = $engines;
-        $this->chrome = $chrome;
+        $this->webFetcher = $webFetcher;
     }
 }
 

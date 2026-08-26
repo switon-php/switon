@@ -435,7 +435,7 @@ HTML);
         };
 
         return $this->make(WebFetch::class, [
-            'chrome' => $chrome,
+            'webFetcher' => $chrome,
             'ceiling' => $ceiling,
         ])->fetch($url, static fn (): bool => false, $raw);
     }

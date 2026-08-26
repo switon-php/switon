@@ -24,13 +24,20 @@ class StubSiteSearch implements SiteSearchInterface
     public int $lastMaxResults = 0;
     public ?int $status = null;
 
+    public ?string $engine = null;
+
     public function search(Site $site, string $query, int $maxResults, callable $shouldAbort, int $page = 1): array
     {
         $this->lastSite = $site->id;
         $this->lastQuery = $query;
         $this->lastMaxResults = $maxResults;
         if ($this->status !== null) {
-            return ['results' => [], 'status' => $this->status];
+            $payload = ['results' => [], 'status' => $this->status];
+            if ($this->engine !== null && $this->engine !== '') {
+                $payload['engine'] = $this->engine;
+            }
+
+            return $payload;
         }
 
         return array_slice($this->results, 0, $maxResults);

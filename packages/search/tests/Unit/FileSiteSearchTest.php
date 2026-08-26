@@ -253,7 +253,7 @@ PHP],
 
         $page = $this->make(SiteSearch::class)->search($site, 'php', 1, static fn (): bool => false);
 
-        $this->assertSame(['results' => [], 'status' => 401], $page);
+        $this->assertSame(['results' => [], 'status' => 401, 'engine' => 'curl'], $page);
         proc_close($proc);
     }
 
@@ -288,7 +288,7 @@ PHP],
 
             return ['status' => 200, 'headers' => [], 'body' => $body];
         });
-        $parameters = ['chrome' => $chrome];
+        $parameters = ['webFetcher' => $chrome];
         if ($extractor !== null) {
             $parameters['extractor'] = $extractor;
         }

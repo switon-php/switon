@@ -260,6 +260,25 @@ class SiteSearchTest extends ToolTestCase
         $this->assertArrayNotHasKey('warning', $payload);
     }
 
+    public function testSiteSearch401NamesTheEngineAndAsksForLogin(): void
+    {
+        $stub = new StubSiteSearch();
+        $stub->status = 401;
+        $stub->engine = 'playwright';
+        $this->container->set(SiteSearchInterface::class, $stub);
+
+        $payload = $this->callTool(
+            $this->make(SiteSearchTool::class),
+            'site_search',
+            ['site' => 'zhihu', 'query' => 'php'],
+        );
+
+        $this->assertSame(401, $payload['status']);
+        $this->assertSame('playwright', $payload['engine']);
+        $this->assertStringContainsString('log in', $payload['warning']);
+        $this->assertStringContainsString('playwright', $payload['warning']);
+    }
+
     public function testVariablesRowExposeIdAndLabelSorted(): void
     {
         $rows = $this->sites()->variables($this->createStub(AgentInterface::class))['sites'];
