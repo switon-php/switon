@@ -8,6 +8,7 @@
 - **Runtime scene:** `Switon\Core\SceneManagerInterface` keeps the current scene (`http`, `cli`, `schedule`, ...) separate from app metadata.
 - **Context state:** `Switon\Core\ContextAware` and `Switon\Core\ContextManagerInterface` keep mutable request or coroutine state out of shared services; `switon/context` ships the default manager.
 - **Shared helpers:** `Json`, `Strings`, `Naming`, `ClassName`, `Backtrace`, `Filesystem`, `Random`, `Clock`, `FilterMatcher`, plus the global functions `make()`, `env()`, `json()`, `console_log()`, `array_first()`, `array_last()`.
+- **External processes:** `Program::run()` for one shot, `Program::shell()` for a handle that can be cancelled or time-boxed (`Shell`), `Program::start()` for a detached pid.
 - **Paths:** `Switon\Core\Runtime` and `Switon\Core\PathAliasInterface` resolve `@root`, `@app`, `@runtime`, `@vendor`, `@resources`, and custom aliases.
 - **Contract split:** Core publishes interfaces and markers; sibling packages (DI, kernel, context, ...) provide the runtime defaults.
 
