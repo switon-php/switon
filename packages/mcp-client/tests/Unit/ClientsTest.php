@@ -46,6 +46,18 @@ class ClientsTest extends TestCase
         $this->assertSame('printf', $clients->get('app')->brief());
     }
 
+    public function testHasReportsRegistration(): void
+    {
+        $this->stubBriefClient();
+        $clients = $this->make(Clients::class);
+
+        $this->assertFalse($clients->has('docs'));
+        $clients->add('docs', ['url' => 'https://example.com/mcp']);
+        $this->assertTrue($clients->has('docs'));
+        $clients->remove('docs');
+        $this->assertFalse($clients->has('docs'));
+    }
+
     public function testGetUnknownRaises(): void
     {
         $this->expectException(Exception::class);

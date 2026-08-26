@@ -54,6 +54,7 @@
     "switon/cli": "^1.0",
     "switon/throttle": "^1.0",
     "switon/mail": "^1.0",
+    "switon/mcp-client": "^1.0",
     "switon/storage": "^1.0",
     "switon/openapi": "^1.0",
     "switon/dict": "^1.0",

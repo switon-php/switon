@@ -24,6 +24,11 @@ class MapClients implements ClientsInterface
     {
     }
 
+    public function has(string $id): bool
+    {
+        return isset($this->clients[$id]);
+    }
+
     public function get(string $id): ClientInterface
     {
         $this->requested = $id;

@@ -427,6 +427,11 @@ class McpCallToolTest extends TestCase
             {
             }
 
+            public function has(string $id): bool
+            {
+                return $id === 'app';
+            }
+
             public function get(string $id): ClientInterface
             {
                 $this->test->requestedServer = $id;

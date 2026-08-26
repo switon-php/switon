@@ -39,6 +39,11 @@ class Clients implements ClientsInterface
         $this->clients[$id] = $this->wireClient($id, $entry);
     }
 
+    public function has(string $id): bool
+    {
+        return isset($this->clients[$id]);
+    }
+
     public function get(string $id): ClientInterface
     {
         if (isset($this->clients[$id])) {
