@@ -1,0 +1,13 @@
+id: skillsmp
+description: SkillsMP open-source skill search.
+request: https://skillsmp.com/api/v1/skills/search?q={keyword}&limit={limit}&page={page}
+size: 10
+response:
+  kind: json
+  each: data.skills
+  item:
+    title: name
+    url:
+      - skillUrl
+      - githubUrl
+    snippet: description

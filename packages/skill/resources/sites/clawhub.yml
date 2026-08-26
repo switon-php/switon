@@ -1,0 +1,10 @@
+id: clawhub
+description: ClawHub OpenClaw skill registry search.
+request: https://clawhub.ai/api/v1/search?q={keyword}
+response:
+  kind: json
+  each: results
+  item:
+    title: displayName
+    url: canonicalUrl
+    snippet: summary

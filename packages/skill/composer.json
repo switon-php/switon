@@ -73,6 +73,9 @@
           "Switon\\Skill\\SkillLinkExtension"
         ]
       },
+      "sites": [
+        "@switon/skill/resources/sites"
+      ],
       "prompt": {
         "variables": [
           "Switon\\Skill\\SkillsInterface"

@@ -1,0 +1,10 @@
+id: skills-sh
+description: skills.sh agent-skill directory search.
+request: https://skills.sh/api/search?q={keyword}&limit=10
+response:
+  kind: json
+  each: skills
+  item:
+    title: name
+    url: https://skills.sh/{id}
+    snippet: source

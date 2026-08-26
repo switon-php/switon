@@ -30,6 +30,10 @@ No. Ids found on disk replace the same id. A runtime row that is not on those pa
 
 ## List {#list}
 
+### How do I search public skill directories? {#site-search}
+
+This package lists `@switon/skill/resources/sites` in `extra.switon.sites`. With `switon/search` installed, `site_search` accepts `skills-sh` (skills.sh), `skillsmp` (SkillsMP), and `clawhub` (ClawHub). That is not `skill_list`, which only reads the local catalog. The hits are catalog pages; they do not install a skill.
+
 ### How do I find a skill by keyword? {#list-keywords}
 
 Call `skill_list`, or run `skill:list`. Each keyword is matched against the id and the description, ignoring case. One match is enough. Omit keywords to list every configured skill. The command also prints the skill directory. Load a body with `skill_load`.

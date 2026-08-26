@@ -8,6 +8,7 @@
 - **Lookup and a block:** `get` fails when the id is missing. `block` still returns a block that names the unknown id.
 - **Refresh keeps runtime rows:** `reload` replaces ids found on disk. Rows that are not on those paths stay. Removed files stay until the process restarts.
 - **Links and tools:** `[label](skill://id)` pins the block on the user message. `skill_list` lists ids and descriptions. `skill_load` returns that block. `skill_run` runs one file under that skill's `scripts/`.
+- **Public directories:** `extra.switon.sites` lists `@switon/skill/resources/sites` (`skills-sh`, `skillsmp`, `clawhub`) for `site_search` when `switon/search` is installed.
 
 ## Installation {#installation}
 
@@ -17,7 +18,7 @@
 composer require switon/skill
 ```
 
-The agent loop is not part of this package. `skill_list`, `skill_load`, and `skill_run` are registered through `extra.switon.tools`.
+The agent loop is not part of this package. `skill_list`, `skill_load`, and `skill_run` are registered through `extra.switon.tools`. Skill directory search files are registered through `extra.switon.sites`.
 
 ## Quick Start {#quick-start}
 
@@ -98,6 +99,7 @@ bash bin/console config:options 'Switon\Skill\Tool\SkillRunTool'
 - `get` throws for a missing id. `block` and a `skill://` link do not.
 - `reload` merges. It does not forget a row that is no longer on disk.
 - `skill_run` refuses a script name that contains a path.
+- Public skill catalogs are site files, not this package's `SKILL.md` catalog. `site_search` on `skills-sh`, `skillsmp`, or `clawhub` needs `switon/search`.
 
 ## Next {#next}
 
