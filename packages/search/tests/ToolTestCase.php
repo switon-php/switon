@@ -8,6 +8,7 @@ use LogicException;
 use Switon\Ai\ToolCall;
 use Switon\Ai\ToolInterface;
 use Switon\Search\Site;
+use Switon\Search\SiteDiscovery;
 use Switon\Search\SiteExtractorInterface;
 use Switon\Search\Sites;
 use Switon\Search\SiteSearchInterface;
@@ -61,6 +62,7 @@ abstract class ToolTestCase extends BaseTestCase
     protected function sites(): Sites
     {
         $sites = $this->make(Sites::class);
+        $this->make(SiteDiscovery::class, ['sites' => $sites])->discover();
         $sites->reload();
 
         return $sites;

@@ -39,6 +39,6 @@ interface SitesInterface extends PromptVariablesInterface
      */
     public function load(string $file): Site;
 
-    /** Rescan directories. Later files replace the same id. Rows already registered stay. */
+    /** Rescan configured paths. Later files replace the same id. Rows already registered stay. */
     public function reload(): void;
 }

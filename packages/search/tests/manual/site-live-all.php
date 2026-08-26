@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 
 use Switon\Core\App;
+use Switon\Search\SiteDiscovery;
 use Switon\Search\Sites;
 use Switon\Search\SiteSearchInterface;
 use Switon\Testing\Container;
@@ -27,6 +28,7 @@ $only = $argv[2] ?? '';
 
 $search = $container->make(SiteSearchInterface::class);
 $registry = $container->make(Sites::class);
+$container->make(SiteDiscovery::class, ['sites' => $registry])->discover();
 $registry->reload();
 
 $tally = [];

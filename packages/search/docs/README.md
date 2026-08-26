@@ -6,7 +6,7 @@
 - **Open web:** `web_search` runs Baidu, Google, Bing, and Zhihu one after another, then dedupes.
 - **Page fetch:** `web_fetch` downloads a URL and returns readable text, or the raw body.
 - **One site wire:** `site_search` takes a registry id. `site_list` is the catalog of those ids.
-- **Site files:** a YAML file is a site. Later directories replace the same id. A desk mounts its own files beside the built-ins.
+- **Site files:** a YAML file is a site. `SiteDiscovery` loads `extra.switon.sites` as package defaults; later directories replace the same id. A desk mounts its own files beside the built-ins.
 
 ## Installation {#installation}
 
@@ -50,15 +50,15 @@ Order follows a call: **which tool**, then **where a site id comes from**, then 
 
 ### Registry {#registry}
 
-`Switon\Search\SitesInterface` is the registry. `Sites::reload()` reads `*.yml` from these directories, later files winning on the same id:
+`Switon\Search\SitesInterface` is the registry. `SiteDiscovery` registers rows from `extra.switon.sites` through `set()`. `Sites::reload()` then reads `*.yml` from these directories, later files winning on the same id:
 
 | Order | Directory |
 |-------|-----------|
-| 1 | `@switon/search/resources/sites` |
+| 1 | Directories from `extra.switon.sites` (package defaults, via `SiteDiscovery`) |
 | 2 | `@resources/sites` |
 | 3 | `~/.switon/sites` |
 
-`reload()` keeps rows already registered. `site_list` is the catalog: id, label, and whether `size` allows another page.
+This package lists `@switon/search/resources/sites` in `extra.switon.sites`. Other packages add their own directories the same way. App and user files replace the same id. `reload()` keeps rows already registered. `site_list` is the catalog: id, label, and whether `size` allows another page.
 
 ### Site file {#site-file}
 

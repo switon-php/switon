@@ -8,6 +8,7 @@ use ArrayIterator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Switon\Ai\AgentInterface;
 use Switon\Search\Exception;
+use Switon\Search\SiteDiscoveryInterface;
 use Switon\Search\Sites;
 use Switon\Search\SiteSearchInterface;
 use Switon\Search\SitesInterface;
@@ -33,6 +34,7 @@ class SiteSearchTest extends ToolTestCase
     {
         parent::setUp();
         // `boot()` fills the registry once; mirror that here, since a tool resolves it from the container.
+        $this->container->get(SiteDiscoveryInterface::class)->discover();
         $this->container->get(SitesInterface::class)->reload();
     }
 

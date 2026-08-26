@@ -38,6 +38,8 @@ Open web and curated sites stay separate wires.
 
 A failed open-web engine is omitted, and `web_search` returns no hits when every engine fails. `site_search` throws on an empty query, an unknown id, or a transport failure. A non-200 site response is an empty result with `status`, not a throw.
 
+`SiteDiscovery` registers `extra.switon.sites` through `Sites::set()`. This package ships its site files that way. `Sites::reload()` then overlays app and user paths on the same id.
+
 ## Trade-Off {#trade-off}
 
 The package does not collapse the same page across engines, and it does not post-filter hosts that ignored `site:`.
@@ -51,6 +53,7 @@ The package does not collapse the same page across engines, and it does not post
 Curated search is one wire, not one tool per site.
 
 - **The registry** is the list of ids.
+- **Package defaults** come from `extra.switon.sites` directories, loaded before built-in, app, and user paths.
 - **The site file** is the request and the mapping.
 - **The extractor** applies that mapping to one document.
 - **Pagination** is `size` on the file, checked when `page` is greater than 1.

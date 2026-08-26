@@ -10,9 +10,12 @@ use Switon\Core\ServiceProviderInterface;
 
 /**
  * Package startup hook. Tools come from composer extra. {@see SitesInterface} supplies prompt variables.
+ *
+ * Boot: {@see SiteDiscoveryInterface::discover()} then {@see SitesInterface::reload()}.
  */
 class ServiceProvider implements ServiceProviderInterface
 {
+    #[Autowired] protected SiteDiscoveryInterface $siteDiscovery;
     #[Autowired] protected SitesInterface $sites;
 
     public function register(ContainerInterface $container): void
@@ -21,6 +24,7 @@ class ServiceProvider implements ServiceProviderInterface
 
     public function boot(): void
     {
+        $this->siteDiscovery->discover();
         $this->sites->reload();
     }
 }

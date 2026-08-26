@@ -24,12 +24,11 @@ class Sites implements SitesInterface
     #[Autowired] protected YamlReaderInterface $yamlReader;
 
     /**
-     * Site directories in override order.
+     * App and user overlay directories. Package defaults come from `extra.switon.sites`.
      *
      * @var list<string>
      */
     #[Autowired] protected array $paths = [
-        '@switon/search/resources/sites',
         '@resources/sites',
         '~/.switon/sites',
     ];
@@ -47,7 +46,7 @@ class Sites implements SitesInterface
         return $this->sites;
     }
 
-    /** Rescan directories. Later files replace the same id. Rows already registered stay. */
+    /** Rescan {@see $paths}. Later files replace the same id. Rows already registered stay. */
     public function reload(): void
     {
         foreach ($this->paths as $path) {

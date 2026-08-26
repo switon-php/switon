@@ -11,7 +11,7 @@ The package registers `web_search`, `web_fetch`, `site_search`, and `site_list`.
 
 ### Where do site ids come from? {#site-ids}
 
-`site_list` returns the registry: id, label, and whether the site paginates. Built-in files ship with the package. An app file in `@resources/sites` or `~/.switon/sites` replaces the same id. A desk file is registered as `{deskId}.{id}`. See [Registry](README.md#registry).
+`site_list` returns the registry: id, label, and whether the site paginates. `SiteDiscovery` loads package directories from `extra.switon.sites` first as defaults (this package lists `@switon/search/resources/sites`). An app file in `@resources/sites` or `~/.switon/sites` replaces the same id. A desk file is registered as `{deskId}.{id}`. See [Registry](README.md#registry).
 
 ### Do I need a browser? {#browser}
 
@@ -21,7 +21,7 @@ Open-web search, `web_fetch`, and any site with `fetch: browser` or a `ready` se
 
 ### How do I add a site? {#add-site}
 
-Add one YAML map under `@resources/sites` or `~/.switon/sites`. The file stem is the id when `id` is omitted. See [Site file](README.md#site-file).
+Add one YAML map under `@resources/sites` or `~/.switon/sites`. A framework package can ship defaults by listing a directory in `extra.switon.sites`; `SiteDiscovery` loads those first. The file stem is the id when `id` is omitted. See [Site file](README.md#site-file) and [Registry](README.md#registry).
 
 ### How do I inspect options? {#discover-options}
 

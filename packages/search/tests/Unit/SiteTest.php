@@ -7,6 +7,7 @@ namespace Switon\Search\Tests\Unit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Switon\Search\Exception;
 use Switon\Search\Site;
+use Switon\Search\SiteDiscovery;
 use Switon\Search\SiteExtractor;
 use Switon\Search\Sites;
 use Switon\Testing\TestCase;
@@ -20,7 +21,8 @@ class SiteTest extends TestCase
     {
         $sites = $this->sites();
 
-        $this->assertSame([
+        $ids = array_keys($sites);
+        foreach ([
             'baike',
             'github-code',
             'github-issues',
@@ -35,7 +37,9 @@ class SiteTest extends TestCase
             'stackoverflow',
             'wikipedia',
             'zhihu',
-        ], array_slice(array_keys($sites), 0, 14), 'the built-in sites come first, in file order');
+        ] as $id) {
+            $this->assertContains($id, $ids);
+        }
 
         foreach ($sites as $id => $site) {
             $this->assertSame($id, $site->id);
@@ -743,13 +747,84 @@ JSON, 'https://example.com/search?q=x', [
         ]);
     }
 
+    public function testSkillsShMapsNameSourceAndPageUrl(): void
+    {
+        $this->assertExtract($this->skillSite('skills-sh'), <<<'JSON'
+{"skills": [
+  {"id": "microsoft/azure-skills/azure-kubernetes", "name": "azure-kubernetes", "source": "microsoft/azure-skills", "installs": 1},
+  {"id": "nvidia/skills/tao-run-on-kubernetes", "name": "tao-run-on-kubernetes", "source": "nvidia/skills", "installs": 2}
+]}
+JSON, 'https://skills.sh/api/search?q=kubernetes', [
+            [
+                'title' => 'azure-kubernetes',
+                'url' => 'https://skills.sh/microsoft/azure-skills/azure-kubernetes',
+                'snippet' => 'microsoft/azure-skills',
+            ],
+            [
+                'title' => 'tao-run-on-kubernetes',
+                'url' => 'https://skills.sh/nvidia/skills/tao-run-on-kubernetes',
+                'snippet' => 'nvidia/skills',
+            ],
+        ]);
+    }
+
+    public function testSkillsmpPrefersSkillUrlAndPaginates(): void
+    {
+        $site = $this->skillSite('skillsmp');
+        $this->assertSame(10, $site->size);
+        $this->assertExtract($site, <<<'JSON'
+{"success": true, "data": {"skills": [
+  {"name": "kubernetes-patterns", "skillUrl": "https://skillsmp.com/creators/a/ecc/k8s", "githubUrl": "https://github.com/a/ecc", "description": "probes"},
+  {"name": "only-github", "githubUrl": "https://github.com/a/only-github", "description": "src"}
+]}}
+JSON, 'https://skillsmp.com/api/v1/skills/search?q=k', [
+            [
+                'title' => 'kubernetes-patterns',
+                'url' => 'https://skillsmp.com/creators/a/ecc/k8s',
+                'snippet' => 'probes',
+            ],
+            [
+                'title' => 'only-github',
+                'url' => 'https://github.com/a/only-github',
+                'snippet' => 'src',
+            ],
+        ]);
+    }
+
+    public function testClawhubResolvesCanonicalUrl(): void
+    {
+        $this->assertExtract($this->skillSite('clawhub'), <<<'JSON'
+{"results": [
+  {"displayName": "k8s-m2m", "canonicalUrl": "/sdk-team/skills/k8s-m2m", "summary": "OIDC for pods"}
+]}
+JSON, 'https://clawhub.ai/api/v1/search?q=kubernetes', [
+            [
+                'title' => 'k8s-m2m',
+                'url' => 'https://clawhub.ai/sdk-team/skills/k8s-m2m',
+                'snippet' => 'OIDC for pods',
+            ],
+        ]);
+    }
+
     /** @return array<string, Site> */
     protected function sites(): array
     {
         $sites = $this->make(Sites::class);
+        $this->make(SiteDiscovery::class, ['sites' => $sites])->discover();
         $sites->reload();
 
         return $sites->all();
+    }
+
+    /** A site file shipped by `switon/skill`. */
+    protected function skillSite(string $id): Site
+    {
+        $file = dirname(__DIR__, 2) . '/../skill/resources/sites/' . $id . '.yml';
+        if (!is_file($file)) {
+            $this->markTestSkipped($file . ' is not on disk');
+        }
+
+        return $this->make(Sites::class)->load($file);
     }
 
     /** Parse one YAML fixture the way a real site file is loaded. */

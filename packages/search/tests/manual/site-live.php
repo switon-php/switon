@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 use Switon\Browser\HeadedBrowserInterface;
 use Switon\Core\App;
+use Switon\Search\SiteDiscovery;
 use Switon\Search\SiteExtractorInterface;
 use Switon\Search\Sites;
 use Switon\Testing\Container;
@@ -28,6 +29,7 @@ $only = $argv[2] ?? '';
 $extractor = $container->make(SiteExtractorInterface::class);
 $browser = $container->make(HeadedBrowserInterface::class);
 $registry = $container->make(Sites::class);
+$container->make(SiteDiscovery::class, ['sites' => $registry])->discover();
 $registry->reload();
 $sites = $registry->all();
 
