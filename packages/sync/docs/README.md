@@ -1,6 +1,6 @@
 # Sync Package {#sync-package}
 
-`switon/sync` provides four in-process coordination primitives for FIFO handoff, mutual exclusion, completion waiting, and LIFO reuse.
+`switon/sync` provides in-process coordination primitives for FIFO handoff, mutual exclusion, completion waiting, LIFO reuse, and cancellable blocking calls.
 
 **Key features:**
 
@@ -8,6 +8,7 @@
 - **`Mutex` for critical sections** — `guard()` gives a short, exception-safe lock path
 - **`WaitGroup` for completion** — wait until a known set of tasks finishes
 - **`Stack` for LIFO reuse** — fixed-capacity reuse when newest-first is the right fit
+- **`CancellableCall` for one blocking call** — `invoke()` returns the callback's value, or null when the caller stops waiting
 - **Same API across runtimes** — coroutine and non-coroutine code call the same methods, but blocking behavior still differs
 
 ---
@@ -59,6 +60,7 @@ $waitGroup->wait();
 - Use `Mutex` when one flow must own a critical section at a time.
 - Use `WaitGroup` when one flow must wait for a known count of completions.
 - Use `Stack` when reuse should prefer the newest returned item.
+- Use `CancellableCall` when a blocking call must return early on cancel and the callback still releases what that call returned.
 
 ### `Channel` {#channel}
 
@@ -112,6 +114,31 @@ Useful check: `count()`.
 - `pop($timeout)` can wait in coroutine mode and returns `false` on timeout.
 
 Use `Stack` when newest-first reuse is the right fit. If you need borrow/return lifecycle, use [Pool](https://github.com/switon-php/pool/blob/main/docs/README.md) instead.
+
+### `CancellableCall` {#cancellable-call}
+
+`CancellableCall` is one blocking call. The caller may stop waiting. The callback still finishes.
+
+- `CancellableCall::invoke($work, $shouldAbort)` passes this call into `$work`.
+- `interval` is the seconds between abort checks while the callback has not returned. The default is `0.01`. The callback sets it before the blocking call.
+- The return value of `invoke()` is the return value of `$work`.
+- With Swoole, inside a coroutine, `$work` runs on another coroutine and `invoke()` returns as soon as `$work` returns.
+- When `$shouldAbort` returns true, `cancelled` is set and `invoke()` returns null. `$work` still finishes, and it closes anything the blocking call already returned before it returns.
+- Without Swoole, or outside a coroutine, `invoke()` calls `$work` directly.
+
+```php
+$socket = CancellableCall::invoke(function (CancellableCall $call) use ($url, $context) {
+    $call->interval = 0.01;
+    $opened = fopen($url, 'rb', false, $context);
+    if ($call->cancelled && is_resource($opened)) {
+        fclose($opened);
+
+        return null;
+    }
+
+    return $opened;
+}, $shouldAbort);
+```
 
 ---
 
