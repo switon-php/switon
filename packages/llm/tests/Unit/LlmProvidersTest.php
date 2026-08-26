@@ -16,7 +16,7 @@ use Switon\Ai\Turn;
 use Switon\Ai\TurnStatus;
 use Switon\Llm\Anthropic;
 use Switon\Llm\Exception\ConfigurationException;
-use Switon\Llm\Http\HttpClientInterface;
+use Switon\Llm\Http\ClientInterface;
 use Switon\Llm\LlmDiscovery;
 use Switon\Llm\LlmDiscoveryInterface;
 use Switon\Llm\LlmProviders;
@@ -45,7 +45,7 @@ aliases:
   main: openai/default
 YAML,
         ]);
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover(['file' => $home . '/.switon/llm.yml']);
         $llm = $providers->get('main');
         $this->assertInstanceOf(OpenAi::class, $llm);
@@ -137,7 +137,7 @@ YAML,
 
     public function testClassDefaultsToOpenAi(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $llm = $this->discover([
             'providers' => [
                 'local' => [
@@ -184,7 +184,7 @@ YAML,
 
     public function testCatalogListsFullPaths(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover([
             'providers' => [
                 'bigmodel' => [
@@ -216,7 +216,7 @@ YAML,
 
     public function testDescribeImageFromModelEntry(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover([
             'providers' => [
                 'minimax' => [
@@ -239,7 +239,7 @@ YAML,
 
     public function testDescribeImageDefaultsTrueWithoutConfig(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover([
             'providers' => [
                 'openai' => [
@@ -272,7 +272,7 @@ YAML,
 
     public function testEmptyNameIsFirstClient(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover([
             'providers' => [
                 'minimax' => [
@@ -294,7 +294,7 @@ YAML,
 
     public function testEmptyNameSkipsUnregisteredAlias(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover([
             'providers' => [
                 'local' => [
@@ -320,7 +320,7 @@ YAML,
 
     public function testUnregisteredNameIsAbsent(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover([
             'providers' => [
                 'minimax' => [
@@ -338,7 +338,7 @@ YAML,
 
     public function testAliasesResolveBeforeCatalog(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover([
             'providers' => [
                 'minimax' => [
@@ -364,7 +364,7 @@ YAML,
 
     public function testRouteKeepsSlashInsideModelKey(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover([
             'providers' => [
                 'vllm' => [
@@ -408,7 +408,7 @@ aliases:
   best: minimax/M3
 YAML,
         ]);
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover(['file' => $home . '/.switon/llm.yml']);
         $this->assertTrue($providers->has('minimax/M27'));
         $this->assertTrue($providers->has('minimax/M3'));
@@ -529,7 +529,7 @@ vllm:
       alias: best
 YAML,
         ]);
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover(['file' => $home . '/.switon/llm.yml']);
         $this->assertSame('vllm/qwen72', $providers->get('main')->model()->id);
         $this->assertSame('vllm/qwen72', $providers->get('fast')->model()->id);
@@ -554,7 +554,7 @@ vllm:
       alias: [main, fast]
 YAML,
         ]);
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover(['file' => $home . '/.switon/llm.yml']);
         $this->assertSame('vllm/qwen72', $providers->get('main')->model()->id);
         $this->assertSame('vllm/coder', $providers->get('fast')->model()->id);
@@ -579,7 +579,7 @@ aliases:
   also: nope
 YAML,
         ]);
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $providers = $this->discover(['file' => $home . '/.switon/llm.yml']);
 
         $this->assertSame('openai/chat', $providers->get('main')->model()->id);
@@ -599,7 +599,7 @@ openai:
     chat:
 YAML,
         ]);
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $llm = $this->discover(['file' => $home . '/.switon/llm.yml'])->get('openai/chat');
 
         $this->assertSame('', $llm->model()->model);
@@ -640,7 +640,7 @@ YAML,
     public function testDiscoverRejectsABadCatalog(string $yaml, string $message): void
     {
         $home = $this->prepareHome(['.switon/llm.yml' => $yaml]);
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
 
         $this->expectException(ConfigurationException::class);
         $this->expectExceptionMessage($message);
@@ -657,7 +657,7 @@ YAML,
                 'finish_reason' => 'stop',
             ]],
         ], JSON_THROW_ON_ERROR);
-        $this->container->set(HttpClientInterface::class, $http);
+        $this->container->set(ClientInterface::class, $http);
 
         return $http;
     }

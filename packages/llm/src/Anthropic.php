@@ -30,7 +30,7 @@ use Switon\Llm\Event\CompletionRequesting;
 use Switon\Llm\Exception\InvalidResponseException;
 use Switon\Llm\Exception\InvalidToolCallException;
 use Switon\Llm\Exception\ProviderErrorException;
-use Switon\Llm\Http\HttpClientInterface;
+use Switon\Llm\Http\ClientInterface;
 use Throwable;
 
 use function base64_encode;
@@ -267,7 +267,7 @@ class Anthropic extends AbstractLlm
 
     /**
      * Some OpenAI-compat / proxy layers emit empty `stop_reason` mid-stream.
-     * Empty string must not abort the curl write loop ({@see HttpClient::shouldStopStream}).
+     * Empty string must not abort the curl write loop ({@see \Switon\Llm\Http\Client::shouldStopStream}).
      */
     protected function parseStopReason(mixed $value): ?string
     {

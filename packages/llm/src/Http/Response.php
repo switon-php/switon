@@ -7,7 +7,7 @@ namespace Switon\Llm\Http;
 /**
  * HTTP response metadata returned by the LLM transport.
  */
-class HttpResponse
+class Response
 {
     /**
      * @param array<string, string> $headers Lowercase response header name => last observed value.

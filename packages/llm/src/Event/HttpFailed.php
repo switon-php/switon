@@ -8,8 +8,9 @@ use JsonSerializable;
 use Switon\Core\SenderAwareInterface;
 use Switon\Eventing\Attribute\EventLevel;
 use Switon\Eventing\Severity;
-use Switon\Llm\Http\HttpClientInterface;
-use Switon\Llm\Http\HttpResponse;
+use Switon\Llm\Http\ClientInterface;
+use Switon\Llm\Http\Request;
+use Switon\Llm\Http\Response;
 use Throwable;
 
 /**
@@ -19,29 +20,22 @@ use Throwable;
  *
  * Guidance: `$response` is set for non-success HTTP replies; transport/init failures leave it null.
  *
- * @see \Switon\Llm\Http\HttpClient::post()
- * @see \Switon\Llm\Http\HttpClient::stream()
+ * @see \Switon\Llm\Http\Client::post()
+ * @see \Switon\Llm\Http\Client::stream()
  */
 #[EventLevel(Severity::WARNING)]
 class HttpFailed implements JsonSerializable, SenderAwareInterface
 {
-    /**
-     * @param array<string, string> $headers
-     */
     public function __construct(
-        public HttpClientInterface $sender,
-        public string              $url,
-        public array               $headers,
-        public string              $body,
-        public int                 $timeout,
-        public bool                $stream,
+        public ClientInterface $sender,
+        public Request         $request,
         public Throwable           $error,
         public float               $elapsed,
-        public ?HttpResponse       $response = null,
+        public ?Response       $response = null,
     ) {
     }
 
-    public function getSender(): HttpClientInterface
+    public function getSender(): ClientInterface
     {
         return $this->sender;
     }
@@ -50,8 +44,8 @@ class HttpFailed implements JsonSerializable, SenderAwareInterface
     public function jsonSerialize(): array
     {
         return [
-            'url' => $this->url,
-            'stream' => $this->stream,
+            'url' => $this->request->url,
+            'stream' => $this->request->stream,
             'status_code' => $this->response?->statusCode,
             'error' => $this->error->getMessage(),
             'elapsed' => $this->elapsed,

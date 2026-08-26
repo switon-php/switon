@@ -8,37 +8,31 @@ use JsonSerializable;
 use Switon\Core\SenderAwareInterface;
 use Switon\Eventing\Attribute\EventLevel;
 use Switon\Eventing\Severity;
-use Switon\Llm\Http\HttpClientInterface;
-use Switon\Llm\Http\HttpResponse;
+use Switon\Llm\Http\ClientInterface;
+use Switon\Llm\Http\Request;
+use Switon\Llm\Http\Response;
 
 /**
  * Emitted after a successful LLM HTTP response.
  *
  * Log category: `switon.llm.http.requested`
  *
- * @see \Switon\Llm\Http\HttpClient::post()
- * @see \Switon\Llm\Http\HttpClient::stream()
+ * @see \Switon\Llm\Http\Client::post()
+ * @see \Switon\Llm\Http\Client::stream()
  * @see \Switon\Llm\Event\HttpRequesting
  */
 #[EventLevel(Severity::DEBUG)]
 class HttpRequested implements JsonSerializable, SenderAwareInterface
 {
-    /**
-     * @param array<string, string> $headers
-     */
     public function __construct(
-        public HttpClientInterface $sender,
-        public string              $url,
-        public array               $headers,
-        public string              $body,
-        public int                 $timeout,
-        public bool                $stream,
-        public HttpResponse        $response,
+        public ClientInterface $sender,
+        public Request         $request,
+        public Response        $response,
         public float               $elapsed,
     ) {
     }
 
-    public function getSender(): HttpClientInterface
+    public function getSender(): ClientInterface
     {
         return $this->sender;
     }
@@ -47,9 +41,9 @@ class HttpRequested implements JsonSerializable, SenderAwareInterface
     public function jsonSerialize(): array
     {
         return [
-            'url' => $this->url,
+            'url' => $this->request->url,
             'status_code' => $this->response->statusCode,
-            'stream' => $this->stream,
+            'stream' => $this->request->stream,
             'elapsed' => $this->elapsed,
         ];
     }

@@ -5,19 +5,19 @@ declare(strict_types=1);
 namespace Switon\Llm\Http;
 
 /**
- * Curl HTTP transport for LLM providers.
+ * HTTP transport for LLM providers.
  *
  * @see \Switon\Llm\Event\HttpRequesting
  * @see \Switon\Llm\Event\HttpRequested
  * @see \Switon\Llm\Event\HttpStreaming
  * @see \Switon\Llm\Event\HttpFailed
  */
-interface HttpClientInterface
+interface ClientInterface
 {
     /**
      * @param array<string, string> $headers
      */
-    public function post(string $url, array $headers, string $body, int $timeout = 60): HttpResponse;
+    public function post(string $url, array $headers, string $body, int $timeout = 60): Response;
 
     /**
      * @param array<string, string> $headers

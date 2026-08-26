@@ -10,7 +10,7 @@ use Switon\Llm\Exception as LlmException;
  * Base exception for LLM HTTP transport failures.
  *
  * @see \Switon\Llm\Exception\HttpStatusException Non-2xx HTTP responses
- * @see \Switon\Llm\Exception\HttpTransportException Curl/connection failures
+ * @see \Switon\Llm\Exception\HttpTransportException Connection failures
  */
 class HttpException extends LlmException
 {

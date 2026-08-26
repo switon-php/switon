@@ -15,14 +15,12 @@ use Switon\Llm\Import\ClaudeImporter;
 use Switon\Llm\Import\CodexImporter;
 use Switon\Llm\Import\OpenCodeImporter;
 use Switon\Llm\Import\PiImporter;
-use Switon\Llm\Http\HttpClient;
-use Switon\Llm\Http\HttpClientInterface;
+use Switon\Llm\Http\ClientInterface;
 use Switon\Llm\LlmDiscovery;
 use Switon\Llm\LlmDiscoveryInterface;
 use Switon\Llm\LlmProvidersInterface;
 use Switon\Llm\OpenAi;
 use Switon\Llm\Tests\TestCase;
-use Switon\Llm\Tests\Unit\Fixtures\StubCurl;
 use Switon\Llm\Tests\Unit\Fixtures\StubHttpClient;
 
 #[CoversClass(LlmCommand::class)]
@@ -251,7 +249,7 @@ class LlmCommandTest extends TestCase
     public function testPingRefusesImageWhenTheCatalogFlagIsOff(): void
     {
         $http = new StubHttpClient();
-        $this->container->set(HttpClientInterface::class, $http);
+        $this->container->set(ClientInterface::class, $http);
         $this->container->replace(LlmDiscoveryInterface::class, [
             'class' => LlmDiscovery::class,
             'file' => null,
@@ -332,10 +330,10 @@ class LlmCommandTest extends TestCase
 
     public function testPingReportsAuthenticationFailure(): void
     {
-        $curl = new StubCurl();
-        $curl->statusCode = 401;
-        $curl->responseBody = '{"error":{"message":"nope"}}';
-        $this->container->set(HttpClientInterface::class, $this->make(HttpClient::class, ['curl' => $curl]));
+        $http = new StubHttpClient();
+        $http->responseStatusCode = 401;
+        $http->responseBody = '{"error":{"message":"nope"}}';
+        $this->container->set(ClientInterface::class, $http);
         $this->container->replace(LlmDiscoveryInterface::class, [
             'class' => LlmDiscovery::class,
             'file' => null,
@@ -511,7 +509,7 @@ TOML);
     protected function catalog(): StubHttpClient
     {
         $http = new StubHttpClient();
-        $this->container->set(HttpClientInterface::class, $http);
+        $this->container->set(ClientInterface::class, $http);
         $this->container->replace(LlmDiscoveryInterface::class, [
             'class' => LlmDiscovery::class,
             'file' => null,

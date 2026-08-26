@@ -6,7 +6,6 @@ namespace Switon\Llm\Tests\Unit;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\EventDispatcher\EventDispatcherInterface;
-use Switon\Core\ClockInterface;
 use Switon\Eventing\ListenerProviderInterface;
 use Switon\Llm\Event\HttpFailed;
 use Switon\Llm\Event\HttpRequested;
@@ -14,31 +13,38 @@ use Switon\Llm\Event\HttpRequesting;
 use Switon\Llm\Event\HttpStreaming;
 use Switon\Llm\Exception\HttpStatusException;
 use Switon\Llm\Exception\HttpTransportException;
-use Switon\Llm\Http\HttpClient;
+use Switon\Llm\Http\Client;
 use Switon\Llm\Tests\TestCase;
-use Switon\Llm\Tests\Unit\Fixtures\StubCurl;
 use Switon\Testing\EventDispatcher as TestEventDispatcher;
-use Switon\Testing\MockClock;
+use Swoole\Coroutine;
+use Swoole\Runtime;
 
-#[CoversClass(HttpClient::class)]
+#[CoversClass(Client::class)]
 class HttpClientTest extends TestCase
 {
+    /** @var list<resource> */
+    private array $servers = [];
+
+    protected function tearDown(): void
+    {
+        foreach ($this->servers as $server) {
+            proc_terminate($server);
+            proc_close($server);
+        }
+        $this->servers = [];
+
+        parent::tearDown();
+    }
     public function testPostDispatchesHttpLifecycleEvents(): void
     {
-        $curl = new StubCurl();
-        $curl->responseBody = '{"ok":true}';
-        $curl->responseHeaders = [
-            "Content-Type: application/json\r\n",
-            "X-Request-Id: req-123\r\n",
-        ];
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Request-Id: req-123\r\nConnection: close\r\n\r\n{\"ok\":true}",
+        );
+        $httpClient = $this->make(Client::class);
         $dispatcher = $this->eventDispatcher();
 
-        $response = $httpClient->post('https://api.example.test/v1/chat/completions', ['Authorization' => 'Bearer x'], '{}');
+        $response = $httpClient->post($url, ['Authorization' => 'Bearer x'], '{}');
 
-        $this->assertSame('', $curl->options[CURLOPT_ENCODING] ?? null);
-        $this->assertSame(1500, $curl->options[CURLOPT_CONNECTTIMEOUT_MS] ?? null);
         $this->assertSame(200, $response->statusCode);
         $this->assertSame('{"ok":true}', $response->body);
         $this->assertSame('application/json', $response->headers['content-type']);
@@ -46,8 +52,8 @@ class HttpClientTest extends TestCase
 
         $requesting = $dispatcher->getEventsByClass(HttpRequesting::class);
         $this->assertCount(1, $requesting);
-        $this->assertSame('https://api.example.test/v1/chat/completions', $requesting[0]->url);
-        $this->assertFalse($requesting[0]->stream);
+        $this->assertSame($url, $requesting[0]->request->url);
+        $this->assertFalse($requesting[0]->request->stream);
 
         $requested = $dispatcher->getEventsByClass(HttpRequested::class);
         $this->assertCount(1, $requested);
@@ -58,38 +64,33 @@ class HttpClientTest extends TestCase
 
     public function testPostHttpRequestingMutationIsObserved(): void
     {
-        $curl = new StubCurl();
-        $curl->responseBody = 'ok';
-
+        $url = $this->httpUrl("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nok");
         $dispatcher = $this->eventDispatcher();
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $httpClient = $this->make(Client::class);
 
         $this->container->get(ListenerProviderInterface::class)->on(
             null,
-            static function (HttpRequesting $event): void {
-                $event->url = 'https://mutated.test/chat/completions';
-                $event->headers['Authorization'] = 'Bearer mutated';
+            static function (HttpRequesting $event) use ($url): void {
+                $event->request->url = $url;
+                $event->request->headers['Authorization'] = 'Bearer mutated';
             },
         );
 
-        $httpClient->post('https://original.test/chat/completions', ['Authorization' => 'Bearer original'], '{}');
+        $httpClient->post('http://127.0.0.1:1/', ['Authorization' => 'Bearer original'], '{}');
 
         $requested = $dispatcher->getEventsByClass(HttpRequested::class);
-        $this->assertSame('https://mutated.test/chat/completions', $requested[0]->url);
-        $this->assertSame('Bearer mutated', $requested[0]->headers['Authorization']);
+        $this->assertSame($url, $requested[0]->request->url);
+        $this->assertSame('Bearer mutated', $requested[0]->request->headers['Authorization']);
     }
 
     public function testPostDispatchesHttpFailedOnErrorStatus(): void
     {
-        $curl = new StubCurl();
-        $curl->responseBody = 'bad gateway';
-        $curl->statusCode = 502;
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\nbad gateway");
+        $httpClient = $this->make(Client::class);
         $dispatcher = $this->eventDispatcher();
 
         try {
-            $httpClient->post('https://api.example.test/v1/chat/completions', [], '{}');
+            $httpClient->post($url, [], '{}');
             $this->fail('Expected HttpStatusException.');
         } catch (HttpStatusException $e) {
             $this->assertSame(502, $e->getStatusCode());
@@ -105,15 +106,12 @@ class HttpClientTest extends TestCase
 
     public function testPostDispatchesHttpFailedOnNon2xxRedirect(): void
     {
-        $curl = new StubCurl();
-        $curl->responseBody = '';
-        $curl->statusCode = 302;
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/next\r\nConnection: close\r\n\r\n");
+        $httpClient = $this->make(Client::class);
         $dispatcher = $this->eventDispatcher();
 
         try {
-            $httpClient->post('https://api.example.test/v1/chat/completions', [], '{}');
+            $httpClient->post($url, [], '{}');
             $this->fail('Expected HttpStatusException.');
         } catch (HttpStatusException $e) {
             $this->assertSame(302, $e->getStatusCode());
@@ -123,70 +121,56 @@ class HttpClientTest extends TestCase
         $this->assertCount(0, $dispatcher->getEventsByClass(HttpRequested::class));
     }
 
-    public function testPostDispatchesHttpFailedWhenCurlExecFails(): void
+    public function testPostDispatchesHttpFailedWhenTheConnectionFails(): void
     {
-        $curl = new StubCurl();
-        $curl->execFails = true;
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $httpClient = $this->make(Client::class);
         $dispatcher = $this->eventDispatcher();
 
         try {
-            $httpClient->post('https://api.example.test/v1/chat/completions', [], '{}');
+            $httpClient->post('http://127.0.0.1:1/', [], '{}', 1);
             $this->fail('Expected HttpTransportException.');
         } catch (HttpTransportException $e) {
-            $this->assertSame('LLM HTTP transport failed.', $e->getMessage());
+            $this->assertSame('LLM HTTP stream failed to open.', $e->getMessage());
         }
 
         $failed = $dispatcher->getEventsByClass(HttpFailed::class);
         $this->assertCount(1, $failed);
         $this->assertNull($failed[0]->response);
-        $this->assertSame('LLM HTTP transport failed.', $failed[0]->error->getMessage());
+        $this->assertSame('LLM HTTP stream failed to open.', $failed[0]->error->getMessage());
     }
 
-    public function testPostDispatchesHttpFailedWhenCurlInitFails(): void
+    public function testPostDispatchesHttpFailedWhenTheHostRefuses(): void
     {
-        $curl = new StubCurl();
-        $curl->initFails = true;
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $httpClient = $this->make(Client::class);
         $dispatcher = $this->eventDispatcher();
 
         try {
-            $httpClient->post('https://api.example.test/v1/chat/completions', [], '{}');
+            $httpClient->post('http://127.0.0.1:1/', [], '{}', 1);
             $this->fail('Expected HttpTransportException.');
         } catch (HttpTransportException $e) {
-            $this->assertSame('Unable to initialize curl for LLM request.', $e->getMessage());
+            $this->assertSame('LLM HTTP stream failed to open.', $e->getMessage());
         }
 
         $failed = $dispatcher->getEventsByClass(HttpFailed::class);
         $this->assertCount(1, $failed);
         $this->assertNull($failed[0]->response);
-        $this->assertSame('Unable to initialize curl for LLM request.', $failed[0]->error->getMessage());
+        $this->assertSame('LLM HTTP stream failed to open.', $failed[0]->error->getMessage());
     }
 
     public function testStreamDispatchesHttpStreamingAndRequested(): void
     {
-        $curl = new StubCurl();
-        $curl->streamChunks = ["data: hello\n", "data: [DONE]\n"];
-        $curl->responseHeaders = [
-            "Content-Type: text/event-stream\r\n",
-            "X-Request-Id: stream-1\r\n",
-        ];
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nX-Request-Id: stream-1\r\nConnection: close\r\n\r\ndata: hello\ndata: [DONE]\n",
+        );
+        $httpClient = $this->make(Client::class);
         $dispatcher = $this->eventDispatcher();
         $lines = [];
 
-        $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 60, static function (string $line) use (&$lines): void {
+        $httpClient->stream($url, [], '{}', 60, static function (string $line) use (&$lines): void {
             $lines[] = $line;
         });
 
         $this->assertSame(['data: hello', 'data: [DONE]'], $lines);
-        $this->assertSame('', $curl->options[CURLOPT_ENCODING] ?? null);
-        $this->assertSame(0, $curl->options[CURLOPT_TIMEOUT] ?? null);
-        $this->assertSame(1500, $curl->options[CURLOPT_CONNECTTIMEOUT_MS] ?? null);
-        $this->assertArrayHasKey(CURLOPT_PROGRESSFUNCTION, $curl->options);
 
         $streaming = $dispatcher->getEventsByClass(HttpStreaming::class);
         $this->assertCount(2, $streaming);
@@ -194,7 +178,7 @@ class HttpClientTest extends TestCase
 
         $requested = $dispatcher->getEventsByClass(HttpRequested::class);
         $this->assertCount(1, $requested);
-        $this->assertTrue($requested[0]->stream);
+        $this->assertTrue($requested[0]->request->stream);
         $this->assertSame(200, $requested[0]->response->statusCode);
         $this->assertSame('', $requested[0]->response->body);
         $this->assertSame('text/event-stream', $requested[0]->response->headers['content-type']);
@@ -203,24 +187,17 @@ class HttpClientTest extends TestCase
 
     public function testStreamIdleTimeoutAbortsWhenNoBytesArrive(): void
     {
-        $clock = new MockClock(1_000.0);
-        $this->container->replace(ClockInterface::class, $clock);
-
-        $curl = new StubCurl();
-        $curl->streamChunks = ["data: one\n", "data: two\n"];
-        $curl->beforeChunk = static function (int $index) use ($clock): void {
-            if ($index === 1) {
-                $clock->advance(301.0);
-            }
-        };
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: one\n",
+            3,
+        );
+        $httpClient = $this->make(Client::class);
         $lines = [];
 
         try {
-            $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 300, static function (string $line) use (&$lines): void {
+            $httpClient->stream($url, [], '{}', 1, static function (string $line) use (&$lines): void {
                 $lines[] = $line;
-            }, );
+            });
             $this->fail('Expected HttpTransportException on idle stall.');
         } catch (HttpTransportException) {
         }
@@ -229,67 +206,152 @@ class HttpClientTest extends TestCase
         $this->assertCount(1, $this->eventDispatcher()->getEventsByClass(HttpFailed::class));
     }
 
+    public function testStreamKeepsBytesThatArriveOnATimedOutRead(): void
+    {
+        $url = $this->dripUrl(["data: one\n", "data: two\n", "data: three\n"]);
+        $httpClient = $this->make(Client::class);
+        $lines = [];
+        $flags = Runtime::getHookFlags();
+        Runtime::setHookFlags(SWOOLE_HOOK_ALL);
+
+        try {
+            Coroutine\run(static function () use ($httpClient, $url, &$lines): void {
+                $httpClient->stream($url, ['Content-Type' => 'application/json'], '{}', 5, static function (string $line) use (&$lines): void {
+                    $lines[] = $line;
+                });
+            });
+        } finally {
+            Runtime::setHookFlags($flags);
+        }
+
+        $this->assertSame(['data: one', 'data: two', 'data: three'], $lines);
+    }
+
     public function testStreamKeepsGoingWhenBytesArriveSlowlyWithinIdleWindow(): void
     {
-        $clock = new MockClock(1_000.0);
-        $this->container->replace(ClockInterface::class, $clock);
-
-        $curl = new StubCurl();
-        $curl->streamChunks = ["data: one\n", "data: two\n", "data: [DONE]\n"];
-        $curl->beforeChunk = static function (int $index) use ($clock): void {
-            if ($index > 0) {
-                $clock->advance(10.0);
-            }
-        };
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: one\ndata: two\ndata: [DONE]\n",
+        );
+        $httpClient = $this->make(Client::class);
         $lines = [];
 
-        $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 60, static function (string $line) use (&$lines): void {
+        $httpClient->stream($url, [], '{}', 60, static function (string $line) use (&$lines): void {
             $lines[] = $line;
-        }, );
+        });
 
         $this->assertSame(['data: one', 'data: two', 'data: [DONE]'], $lines);
     }
 
-    public function testStreamDispatchesHttpFailedOnCurlInitFailure(): void
+    public function testStreamDispatchesHttpFailedWhenTheHostRefuses(): void
     {
-        $curl = new StubCurl();
-        $curl->initFails = true;
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $httpClient = $this->make(Client::class);
         $dispatcher = $this->eventDispatcher();
 
         try {
-            $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 60, static function (string $line): void {
+            $httpClient->stream('http://127.0.0.1:1/', [], '{}', 1, static function (string $line): void {
             });
             $this->fail('Expected HttpTransportException.');
         } catch (HttpTransportException $e) {
-            $this->assertSame('Unable to initialize curl for LLM request.', $e->getMessage());
+            $this->assertSame('LLM HTTP stream failed to open.', $e->getMessage());
         }
 
         $failed = $dispatcher->getEventsByClass(HttpFailed::class);
         $this->assertCount(1, $failed);
         $this->assertNull($failed[0]->response);
-        $this->assertSame('Unable to initialize curl for LLM request.', $failed[0]->error->getMessage());
+        $this->assertSame('LLM HTTP stream failed to open.', $failed[0]->error->getMessage());
+    }
+
+    public function testStreamAbortWhileWaitingForHeaders(): void
+    {
+        $url = $this->httpUrl(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: late\n",
+            delay: 2,
+        );
+        $httpClient = $this->make(Client::class);
+        $lines = [];
+        $flags = Runtime::getHookFlags();
+        Runtime::setHookFlags(SWOOLE_HOOK_ALL);
+        $elapsed = 0.0;
+
+        try {
+            Coroutine\run(static function () use ($httpClient, $url, &$lines, &$elapsed): void {
+                $abort = false;
+                Coroutine::create(static function () use (&$abort): void {
+                    usleep(50000);
+                    $abort = true;
+                });
+                $started = microtime(true);
+                $httpClient->stream(
+                    $url,
+                    ['Content-Type' => 'application/json'],
+                    '{}',
+                    30,
+                    static function (string $line) use (&$lines): void {
+                        $lines[] = $line;
+                    },
+                    shouldAbort: static function () use (&$abort): bool {
+                        return $abort;
+                    },
+                );
+                $elapsed = microtime(true) - $started;
+            });
+        } finally {
+            Runtime::setHookFlags($flags);
+        }
+
+        $this->assertLessThan(0.5, $elapsed);
+        $this->assertSame([], $lines);
+    }
+
+    public function testStreamAbortWhileBodyIsQuiet(): void
+    {
+        $url = $this->httpUrl(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+            hang: 2,
+        );
+        $httpClient = $this->make(Client::class);
+        $lines = [];
+        $flags = Runtime::getHookFlags();
+        Runtime::setHookFlags(SWOOLE_HOOK_ALL);
+        $started = microtime(true);
+
+        try {
+            Coroutine\run(static function () use ($httpClient, $url, &$lines): void {
+                $httpClient->stream(
+                    $url,
+                    ['Content-Type' => 'application/json'],
+                    '{}',
+                    30,
+                    static function (string $line) use (&$lines): void {
+                        $lines[] = $line;
+                    },
+                    shouldAbort: static fn (): bool => true,
+                );
+            });
+        } finally {
+            Runtime::setHookFlags($flags);
+        }
+
+        $this->assertLessThan(0.5, microtime(true) - $started);
+        $this->assertSame([], $lines);
     }
 
     public function testStreamShouldAbortStopsEarly(): void
     {
-        $curl = new StubCurl();
-        $curl->streamChunks = ["data: one\n", "data: two\n", "data: three\n"];
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: one\ndata: two\ndata: three\n",
+            3,
+        );
+        $httpClient = $this->make(Client::class);
         $lines = [];
-        $polls = 0;
+        $stop = false;
 
-        $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 60, static function (string $line) use (&$lines): void {
+        $httpClient->stream($url, [], '{}', 60, static function (string $line) use (&$lines, &$stop): void {
             $lines[] = $line;
-        }, shouldAbort: static function () use (&$polls): bool {
-            $polls++;
-
-            return $polls >= 2;
-        }, );
+            $stop = true;
+        }, shouldAbort: static function () use (&$stop): bool {
+            return $stop;
+        });
 
         $this->assertSame(['data: one'], $lines);
 
@@ -302,35 +364,33 @@ class HttpClientTest extends TestCase
 
     public function testStreamFinishReasonStopsEarly(): void
     {
-        $curl = new StubCurl();
-        $curl->streamChunks = ["data: one\n", "data: two\n", "data: three\n"];
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: one\ndata: two\ndata: three\n",
+        );
+        $httpClient = $this->make(Client::class);
         $lines = [];
         $finishReason = null;
 
-        $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 60, static function (string $line) use (&$lines, &$finishReason): void {
+        $httpClient->stream($url, [], '{}', 60, static function (string $line) use (&$lines, &$finishReason): void {
             $lines[] = $line;
             if ($line === 'data: one') {
                 $finishReason = 'stop';
             }
-        }, $finishReason, );
+        }, $finishReason);
 
         $this->assertSame(['data: one'], $lines);
     }
 
     public function testStreamHttpFailedIncludesProviderErrorDetail(): void
     {
-        $curl = new StubCurl();
-        $curl->streamChunks = [
-            '{"type":"error","error":{"type":"invalid_request_error","message":"tool call result does not follow tool call (2013)"}}' . "\n",
-        ];
-        $curl->statusCode = 400;
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+            . '{"type":"error","error":{"type":"invalid_request_error","message":"tool call result does not follow tool call (2013)"}}' . "\n",
+        );
+        $httpClient = $this->make(Client::class);
 
         try {
-            $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 60, static function (string $line): void {
+            $httpClient->stream($url, [], '{}', 60, static function (string $line): void {
             });
             $this->fail('Expected HttpStatusException.');
         } catch (HttpStatusException $e) {
@@ -341,16 +401,14 @@ class HttpClientTest extends TestCase
 
     public function testStreamHttpFailedIncludesSseFramedProviderErrorDetail(): void
     {
-        $curl = new StubCurl();
-        $curl->streamChunks = [
-            'data: {"type":"error","error":{"type":"invalid_request_error","message":"sse framed provider error"}}\n',
-        ];
-        $curl->statusCode = 400;
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 400 Bad Request\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+            . 'data: {"type":"error","error":{"type":"invalid_request_error","message":"sse framed provider error"}}' . "\n",
+        );
+        $httpClient = $this->make(Client::class);
 
         try {
-            $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 60, static function (string $line): void {
+            $httpClient->stream($url, [], '{}', 60, static function (string $line): void {
             });
             $this->fail('Expected HttpStatusException.');
         } catch (HttpStatusException $e) {
@@ -361,16 +419,14 @@ class HttpClientTest extends TestCase
 
     public function testStreamHttpFailedIncludesOpenAiStyleErrorWithoutTypeField(): void
     {
-        $curl = new StubCurl();
-        $curl->streamChunks = [
-            '{"error":{"message":"model \'qwen2.5-coder:7b\' not found","type":"not_found_error","param":null,"code":null}}' . "\n",
-        ];
-        $curl->statusCode = 404;
-
-        $httpClient = $this->make(HttpClient::class, ['curl' => $curl]);
+        $url = $this->httpUrl(
+            "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+            . '{"error":{"message":"model \'qwen2.5-coder:7b\' not found","type":"not_found_error","param":null,"code":null}}' . "\n",
+        );
+        $httpClient = $this->make(Client::class);
 
         try {
-            $httpClient->stream('https://api.example.test/v1/chat/completions', [], '{}', 60, static function (string $line): void {
+            $httpClient->stream($url, [], '{}', 60, static function (string $line): void {
             });
             $this->fail('Expected HttpStatusException.');
         } catch (HttpStatusException $e) {
@@ -378,6 +434,108 @@ class HttpClientTest extends TestCase
             $this->assertStringContainsString("model 'qwen2.5-coder:7b' not found", $e->getResponseBody());
             $this->assertStringContainsString("model 'qwen2.5-coder:7b' not found", $e->interruptMessage());
         }
+    }
+
+    private function httpUrl(string $raw, int $hang = 0, int $delay = 0): string
+    {
+        $dir = sys_get_temp_dir() . '/swit-llm-http-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $addrFile = $dir . '/addr';
+        $bodyFile = $dir . '/body';
+        file_put_contents($bodyFile, $raw);
+        $script = $dir . '/serve.php';
+        file_put_contents($script, <<<'PHP'
+<?php
+$listen = stream_socket_server('tcp://127.0.0.1:0');
+file_put_contents($argv[1], stream_socket_get_name($listen, false));
+$conn = stream_socket_accept($listen, 5);
+$buf = '';
+while ($conn && !str_contains($buf, "\r\n\r\n")) {
+    $piece = fread($conn, 8192);
+    if ($piece === false || $piece === '') {
+        break;
+    }
+    $buf .= $piece;
+}
+if ((int) ($argv[4] ?? 0) > 0) {
+    sleep((int) $argv[4]);
+}
+fwrite($conn, (string) file_get_contents($argv[2]));
+if ((int) $argv[3] > 0) {
+    sleep((int) $argv[3]);
+}
+fclose($conn);
+PHP);
+        $pipes = [];
+        $server = proc_open(
+            [PHP_BINARY, $script, $addrFile, $bodyFile, (string) $hang, (string) $delay],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+        if ($server === false) {
+            $this->fail('HTTP test server did not start.');
+        }
+        $this->servers[] = $server;
+        $deadline = microtime(true) + 2;
+        while (!is_file($addrFile) && microtime(true) < $deadline) {
+            usleep(10000);
+        }
+
+        return 'http://' . trim((string) file_get_contents($addrFile)) . '/v1/chat/completions';
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    private function dripUrl(array $lines): string
+    {
+        $dir = sys_get_temp_dir() . '/swit-llm-http-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $addrFile = $dir . '/addr';
+        $bodyFile = $dir . '/body';
+        file_put_contents($bodyFile, implode('', $lines));
+        $script = $dir . '/serve.php';
+        file_put_contents($script, <<<'PHP'
+<?php
+$listen = stream_socket_server('tcp://127.0.0.1:0');
+file_put_contents($argv[1], stream_socket_get_name($listen, false));
+$conn = stream_socket_accept($listen, 5);
+$buf = '';
+while ($conn && !str_contains($buf, "\r\n\r\n")) {
+    $piece = fread($conn, 8192);
+    if ($piece === false || $piece === '') {
+        break;
+    }
+    $buf .= $piece;
+}
+fwrite($conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+foreach (explode("\n", (string) file_get_contents($argv[2])) as $line) {
+    if ($line === '') {
+        continue;
+    }
+    $piece = $line . "\n";
+    fwrite($conn, dechex(strlen($piece)) . "\r\n" . $piece . "\r\n");
+    usleep(250000);
+}
+fwrite($conn, "0\r\n\r\n");
+fclose($conn);
+PHP);
+        $pipes = [];
+        $server = proc_open(
+            [PHP_BINARY, $script, $addrFile, $bodyFile],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+        if ($server === false) {
+            $this->fail('HTTP test server did not start.');
+        }
+        $this->servers[] = $server;
+        $deadline = microtime(true) + 2;
+        while (!is_file($addrFile) && microtime(true) < $deadline) {
+            usleep(10000);
+        }
+
+        return 'http://' . trim((string) file_get_contents($addrFile)) . '/v1/messages';
     }
 
     protected function eventDispatcher(): TestEventDispatcher

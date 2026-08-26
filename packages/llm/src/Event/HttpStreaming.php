@@ -8,33 +8,27 @@ use JsonSerializable;
 use Switon\Core\SenderAwareInterface;
 use Switon\Eventing\Attribute\EventLevel;
 use Switon\Eventing\Severity;
-use Switon\Llm\Http\HttpClientInterface;
+use Switon\Llm\Http\ClientInterface;
+use Switon\Llm\Http\Request;
 
 /**
  * Emitted for each complete SSE line during streaming HTTP.
  *
  * Log category: `switon.llm.http.streaming`
  *
- * @see \Switon\Llm\Http\HttpClient::stream()
+ * @see \Switon\Llm\Http\Client::stream()
  */
 #[EventLevel(Severity::DEBUG)]
 class HttpStreaming implements JsonSerializable, SenderAwareInterface
 {
-    /**
-     * @param array<string, string> $headers
-     */
     public function __construct(
-        public HttpClientInterface $sender,
-        public string              $url,
-        public array               $headers,
-        public string              $body,
-        public int                 $timeout,
-        public bool                $stream,
+        public ClientInterface $sender,
+        public Request         $request,
         public string              $line,
     ) {
     }
 
-    public function getSender(): HttpClientInterface
+    public function getSender(): ClientInterface
     {
         return $this->sender;
     }
@@ -43,7 +37,7 @@ class HttpStreaming implements JsonSerializable, SenderAwareInterface
     public function jsonSerialize(): array
     {
         return [
-            'url' => $this->url,
+            'url' => $this->request->url,
             'line_length' => strlen($this->line),
         ];
     }

@@ -32,7 +32,7 @@ use Switon\Llm\Event\CompletionResponded;
 use Switon\Llm\Exception\HttpStatusException;
 use Switon\Llm\Exception\InvalidResponseException;
 use Switon\Llm\Exception\InvalidToolCallException;
-use Switon\Llm\Http\HttpClientInterface;
+use Switon\Llm\Http\ClientInterface;
 use Throwable;
 
 use function array_unshift;
@@ -60,7 +60,7 @@ abstract class AbstractLlm implements LlmInterface
     #[Autowired] protected ContextOverflowCheckerInterface $contextOverflowChecker;
     #[Autowired] protected ClockInterface $clock;
     #[Autowired] protected RefReaderInterface $refReader;
-    #[Autowired] protected HttpClientInterface $httpClient;
+    #[Autowired] protected ClientInterface $httpClient;
 
     #[Autowired] protected string $baseUrl = '';
     #[Autowired] protected string $apiKey = '';

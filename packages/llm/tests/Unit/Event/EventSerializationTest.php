@@ -21,8 +21,9 @@ use Switon\Llm\Event\HttpFailed;
 use Switon\Llm\Event\HttpRequested;
 use Switon\Llm\Event\HttpRequesting;
 use Switon\Llm\Event\HttpStreaming;
-use Switon\Llm\Http\HttpClient;
-use Switon\Llm\Http\HttpResponse;
+use Switon\Llm\Http\Client;
+use Switon\Llm\Http\Request;
+use Switon\Llm\Http\Response;
 use Switon\Llm\OpenAi;
 use Switon\Llm\Tests\TestCase;
 
@@ -34,7 +35,7 @@ use Switon\Llm\Tests\TestCase;
 #[CoversClass(HttpRequested::class)]
 #[CoversClass(HttpStreaming::class)]
 #[CoversClass(HttpFailed::class)]
-#[CoversClass(HttpResponse::class)]
+#[CoversClass(Response::class)]
 class EventSerializationTest extends TestCase
 {
     public function testCompletionLifecycleEventsJsonSerialize(): void
@@ -147,39 +148,19 @@ class EventSerializationTest extends TestCase
 
     public function testHttpEventsJsonSerialize(): void
     {
-        $httpClient = $this->make(HttpClient::class);
+        $httpClient = $this->make(Client::class);
         $error = new RuntimeException('timeout');
 
-        $requesting = new HttpRequesting($httpClient, 'https://api.test/v1/chat/completions', [], '{}', stream: true);
-        $requested = new HttpRequested(
-            $httpClient,
-            'https://api.test/v1/chat/completions',
-            [],
-            '{}',
-            60,
-            true,
-            new HttpResponse(200, 'ok'),
-            0.12,
-        );
-        $streaming = new HttpStreaming(
-            $httpClient,
-            'https://api.test/v1/chat/completions',
-            [],
-            '{}',
-            60,
-            true,
-            'data: hi',
-        );
+        $request = new Request('https://api.test/v1/chat/completions', [], '{}', stream: true);
+        $requesting = new HttpRequesting($httpClient, $request);
+        $requested = new HttpRequested($httpClient, $request, new Response(200, 'ok'), 0.12);
+        $streaming = new HttpStreaming($httpClient, $request, 'data: hi');
         $failed = new HttpFailed(
             $httpClient,
-            'https://api.test/v1/chat/completions',
-            [],
-            '{}',
-            60,
-            true,
+            $request,
             $error,
             0.5,
-            new HttpResponse(503, 'unavailable'),
+            new Response(503, 'unavailable'),
         );
 
         $this->assertSame([

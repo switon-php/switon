@@ -10,7 +10,7 @@ use Switon\Ai\Completion;
 use Switon\Ai\LlmInterface;
 use Switon\Ai\Message\UserMessage;
 use Switon\Ai\Thread;
-use Switon\Llm\Http\HttpClientInterface;
+use Switon\Llm\Http\ClientInterface;
 use Switon\Llm\Llm;
 use Switon\Llm\LlmDiscovery;
 use Switon\Llm\LlmDiscoveryInterface;
@@ -43,7 +43,7 @@ YAML,
                 'finish_reason' => 'stop',
             ]],
         ], JSON_THROW_ON_ERROR);
-        $this->container->set(HttpClientInterface::class, $http);
+        $this->container->set(ClientInterface::class, $http);
         $this->container->replace(LlmDiscoveryInterface::class, [
             'class' => LlmDiscovery::class,
             'file' => $home . '/.switon/llm.yml',
@@ -59,7 +59,7 @@ YAML,
 
     public function testDiscoverSkipsMissingConfigFile(): void
     {
-        $this->container->set(HttpClientInterface::class, new StubHttpClient());
+        $this->container->set(ClientInterface::class, new StubHttpClient());
         $this->container->replace(LlmDiscoveryInterface::class, [
             'class' => LlmDiscovery::class,
             'file' => sys_get_temp_dir() . '/llm-missing-' . uniqid('', true) . '/llm.yml',

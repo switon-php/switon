@@ -18,10 +18,8 @@ use Switon\Llm\ContextOverflowChecker;
 use Switon\Llm\ContextOverflowCheckerInterface;
 use Switon\Llm\Event\CompletionFailed;
 use Switon\Llm\Exception\HttpStatusException;
-use Switon\Llm\Http\HttpClient;
 use Switon\Llm\OpenAi;
 use Switon\Llm\Tests\TestCase;
-use Switon\Llm\Tests\Unit\Fixtures\StubCurl;
 use Switon\Llm\Tests\Unit\Fixtures\StubHttpClient;
 use Switon\Testing\EventDispatcher as TestEventDispatcher;
 
@@ -106,11 +104,11 @@ class ContextOverflowCheckerTest extends TestCase
 
     public function testCompletePromotesHttpStatusBody(): void
     {
-        $curl = new StubCurl();
-        $curl->statusCode = 400;
-        $curl->responseBody = '{"error":{"code":"context_length_exceeded","message":"maximum context length is 8192"}}';
+        $httpClient = new StubHttpClient();
+        $httpClient->responseStatusCode = 400;
+        $httpClient->responseBody = '{"error":{"code":"context_length_exceeded","message":"maximum context length is 8192"}}';
         $llm = $this->make(OpenAi::class, [
-            'httpClient' => $this->make(HttpClient::class, ['curl' => $curl]),
+            'httpClient' => $httpClient,
             'baseUrl' => 'https://api.openai.com/v1',
             'apiKey' => 'test-key',
             'model' => 'gpt-4o-mini',
@@ -150,11 +148,11 @@ class ContextOverflowCheckerTest extends TestCase
     #[DataProvider('otherHttpBodyProvider')]
     public function testCompleteLeavesANonOverflowHttpError(string $body): void
     {
-        $curl = new StubCurl();
-        $curl->statusCode = 400;
-        $curl->responseBody = $body;
+        $httpClient = new StubHttpClient();
+        $httpClient->responseStatusCode = 400;
+        $httpClient->responseBody = $body;
         $llm = $this->make(OpenAi::class, [
-            'httpClient' => $this->make(HttpClient::class, ['curl' => $curl]),
+            'httpClient' => $httpClient,
             'baseUrl' => 'https://api.openai.com/v1',
             'apiKey' => 'test-key',
             'model' => 'gpt-4o-mini',

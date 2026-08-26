@@ -36,7 +36,7 @@ use Switon\Llm\Event\CompletionResponded;
 use Switon\Llm\Exception\InvalidResponseException;
 use Switon\Llm\Exception\InvalidToolCallException;
 use Switon\Llm\Exception\ProviderErrorException;
-use Switon\Llm\Http\HttpResponse;
+use Switon\Llm\Http\Response;
 use Switon\Llm\OpenAi;
 use Switon\Llm\Tests\TestCase;
 use Switon\Llm\Tests\Unit\Fixtures\StubHttpClient;
@@ -1596,7 +1596,7 @@ class OpenAiTest extends TestCase
             {
             }
 
-            public function post(string $url, array $headers, string $body, int $timeout = 60): HttpResponse
+            public function post(string $url, array $headers, string $body, int $timeout = 60): Response
             {
                 $this->clock->advance(2.5);
 
