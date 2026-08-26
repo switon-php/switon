@@ -42,6 +42,9 @@ class ExecToolkit implements ToolkitInterface
      */
     protected array $executables = [];
 
+    /** Wall-clock cap when the call omits `timeout`. */
+    #[Autowired] protected int $timeout = 3600;
+
     /** Shared argv schema for this instance. `$handler` is this toolkit. */
     protected ?ToolSchema $schema = null;
 
@@ -92,13 +95,18 @@ class ExecToolkit implements ToolkitInterface
                     'type' => 'string',
                     'description' => 'Absolute directory. Defaults to workspace, else the system temp directory.',
                 ],
+                'timeout' => [
+                    'type' => 'number',
+                    'description' => 'Wall-clock timeout in seconds.',
+                    'default' => 3600,
+                ],
             ],
             required: ['argv'],
         );
     }
 
     /**
-     * @param array{argv: list<string>, cwd?: string} $arguments
+     * @param array{argv: list<string>, cwd?: string, timeout?: int} $arguments
      */
     public function call(AgentInterface $agent, ToolCall $call, array $arguments): mixed
     {
@@ -107,7 +115,7 @@ class ExecToolkit implements ToolkitInterface
         $cwd = $arguments['cwd'] ?? $agent->workspace();
         $process = $this->process($agent, $call);
 
-        return $process->start($argv, $cwd, $process->timeout())
+        return $process->start($argv, $cwd, (int)($arguments['timeout'] ?? $this->timeout))
             ->output(new ToolResultDelta($this, $call->id, $name, $agent, ''));
     }
 

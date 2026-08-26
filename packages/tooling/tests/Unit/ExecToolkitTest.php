@@ -251,6 +251,27 @@ class ExecToolkitTest extends ToolTestCase
         $this->assertFalse($this->make(ExecToolkit::class)->isReadonly('echo', []));
     }
 
+    public function testSchemaExposesTheTimeoutArgument(): void
+    {
+        $properties = $this->make(ExecToolkit::class)->schema('php')->definition['inputSchema']['properties'];
+
+        $this->assertSame('number', $properties['timeout']['type']);
+        $this->assertSame(3600, $properties['timeout']['default']);
+    }
+
+    public function testCallHonoursTheTimeoutArgument(): void
+    {
+        $started = microtime(true);
+        $result = $this->callExec($this->make(ExecToolkit::class), 'php', [
+            'argv' => ['-r', 'sleep(10);'],
+            'timeout' => 1,
+        ]);
+        $elapsed = microtime(true) - $started;
+
+        $this->assertTrue($result['timeout'] ?? false);
+        $this->assertLessThan(8, $elapsed);
+    }
+
     public function testCallAllowsRegisteredUnderscoredToolName(): void
     {
         if (PHP_OS_FAMILY === 'Windows') {
